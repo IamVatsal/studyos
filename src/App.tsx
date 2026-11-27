@@ -1,168 +1,119 @@
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- */
+import React, { useEffect, useState } from 'react';
+import { User, Lecture, Subject, RecentActivity } from './types';
+import LandingPage from './components/LandingPage';
+import { AuthPages } from './components/AuthPages';
+import { Sidebar } from './components/Sidebar';
+import DashboardView from './components/DashboardView';
+import LecturesView from './components/LecturesView';
+import LectureDetailsView from './components/LectureDetailsView';
+import AIChatView from './components/AIChatView';
+import SemanticSearchView from './components/SemanticSearchView';
+import StudyGuidesView from './components/StudyGuidesView';
+import QuizzesView from './components/QuizzesView';
+import ConceptMapsView from './components/ConceptMapsView';
+import AnalyticsView from './components/AnalyticsView';
+import SettingsView from './components/SettingsView';
+import NotesView from './components/NotesView';
+import { AdminDashboardView } from './components/AdminDashboardView';
+import { MOCK_USERS, store } from './lib/mockData';
+import { mockServices } from './lib/mockServices';
 
-import React, { useState, useEffect } from "react";
-import LandingPage from "./components/LandingPage";
-import AuthPages from "./components/AuthPages";
-import Sidebar from "./components/Sidebar";
-import DashboardView from "./components/DashboardView";
-import LecturesView from "./components/LecturesView";
-import LectureDetailsView from "./components/LectureDetailsView";
-import AIChatView from "./components/AIChatView";
-import SemanticSearchView from "./components/SemanticSearchView";
-import StudyGuidesView from "./components/StudyGuidesView";
-import QuizzesView from "./components/QuizzesView";
-import ConceptMapsView from "./components/ConceptMapsView";
-import AnalyticsView from "./components/AnalyticsView";
-import SettingsView from "./components/SettingsView";
-import NotesView from "./components/NotesView";
+function isUser(value: unknown): value is User {
+  if (typeof value !== 'object' || value === null) return false;
+  const user = value as Partial<User>;
+  return typeof user.id === 'string'
+    && typeof user.name === 'string'
+    && typeof user.email === 'string'
+    && (user.role === 'Student' || user.role === 'Admin')
+    && (user.tier === 'Free' || user.tier === 'Pro' || user.tier === 'Enterprise')
+    && (user.status === 'Active' || user.status === 'Suspended')
+    && typeof user.joinedDate === 'string'
+    && typeof user.storageUsedGB === 'number'
+    && typeof user.lecturesCount === 'number';
+}
 
-import { User, AppNotification, Lecture, Subject, RecentActivity } from "./types";
-import { store } from "./lib/mockData";
-import { mockServices } from "./lib/mockServices";
+function readStoredUser(): User | null {
+  const saved = localStorage.getItem('studyos_user');
+  if (!saved) return null;
 
-export default function App() {
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [authView, setAuthView] = useState<"login" | "register">("login");
+  try {
+    const user: unknown = JSON.parse(saved);
+    if (isUser(user)) return user;
+    console.error('Stored StudyOS user data is invalid; clearing it.');
+  } catch (error) {
+    console.error('Could not parse stored StudyOS user data; clearing it.', error);
+  }
+
+  localStorage.removeItem('studyos_user');
+  return null;
+}
+
+export function App() {
+  const [currentUser, setCurrentUser] = useState<User | null>(readStoredUser);
   const [showAuth, setShowAuth] = useState(false);
-
-  // Main navigation tab
-  const [activeTab, setActiveTab] = useState("dashboard");
-
-  // Deep details room selection
+  const [authView, setAuthView] = useState<'login' | 'register'>('login');
+  const [activeView, setActiveView] = useState('dashboard');
   const [selectedLectureId, setSelectedLectureId] = useState<string | null>(null);
-  const [detailsTabActive, setDetailsTabActive] = useState<string>("overview");
+  const [lectures, setLectures] = useState<Lecture[]>(() => store.getLectures());
+  const [subjects, setSubjects] = useState<Subject[]>(() => store.getSubjects());
+  const [recentActivities, setRecentActivities] = useState<RecentActivity[]>(() => store.getRecentActivities());
+  const [activityData, setActivityData] = useState(() => store.getStudyActivities());
+  const [globalStats, setGlobalStats] = useState(() => store.getGlobalStats());
 
-  // Reactive state values
-  const [userProfile, setUserProfile] = useState<User>({
-    id: "u-1",
-    name: "Elena Rostova",
-    email: "elena@stanford.edu",
-    avatarUrl: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80",
-    plan: "Pro",
-    joinedDate: "Sept 2025"
-  });
-  const [notifications, setNotifications] = useState<AppNotification[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-
-  // Dashboard & Lecture props state
-  const [lectures, setLectures] = useState<Lecture[]>([]);
-  const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [recentActivities, setRecentActivities] = useState<RecentActivity[]>([]);
-  const [activityData, setActivityData] = useState<any[]>([]);
-  const [globalStats, setGlobalStats] = useState<any>({
-    totalLectures: 0,
-    readyLectures: 0,
-    studyHours: 0,
-    aiQuestions: 0,
-    subjectsCount: 0
-  });
-
-  // Load from local storage reactively
   useEffect(() => {
-    // Check if user is logged in
-    const checkLogin = localStorage.getItem("studyos_logged_in");
-    if (checkLogin === "true") {
-      setIsLoggedIn(true);
-    }
-
-    const loadAllData = () => {
-      const profile = store.getUser();
-      setUserProfile(profile);
-
-      const notifs = store.getNotifications();
-      setNotifications(notifs);
-      setUnreadCount(notifs.filter(n => !n.read).length);
-
+    const refreshData = () => {
       setLectures(store.getLectures());
       setSubjects(store.getSubjects());
       setRecentActivities(store.getRecentActivities());
-      setGlobalStats(store.getGlobalStats());
       setActivityData(store.getStudyActivities());
+      setGlobalStats(store.getGlobalStats());
     };
 
-    loadAllData();
-
-    // Subscribe to reactive database changes
-    const unsubscribe = store.subscribe(() => {
-      loadAllData();
-    });
-
-    return unsubscribe;
+    return store.subscribe(refreshData);
   }, []);
 
-  const handleGetStarted = () => {
-    setAuthView("register");
-    setShowAuth(true);
-  };
+  useEffect(() => {
+    if (currentUser) {
+      localStorage.setItem('studyos_user', JSON.stringify(currentUser));
+      setActiveView(currentUser.role === 'Admin' ? 'admin-overview' : 'dashboard');
+      setSelectedLectureId(null);
+    } else {
+      localStorage.removeItem('studyos_user');
+    }
+  }, [currentUser]);
 
-  const handleViewDemo = () => {
-    // Log in instantly with default profile
-    localStorage.setItem("studyos_logged_in", "true");
-    setIsLoggedIn(true);
-    setActiveTab("dashboard");
-    setSelectedLectureId(null);
-  };
-
-  const handleAuthSuccess = (newProfile: any) => {
-    localStorage.setItem("studyos_logged_in", "true");
-    // Update local profile
-    store.updateUser(newProfile);
-    setIsLoggedIn(true);
-    setShowAuth(false);
-    setActiveTab("dashboard");
-    setSelectedLectureId(null);
-  };
-
-  const handleLogout = () => {
-    localStorage.removeItem("studyos_logged_in");
-    setIsLoggedIn(false);
+  const handleLoginSuccess = (user: User) => {
+    store.updateUser(user);
+    setCurrentUser(user);
     setShowAuth(false);
   };
 
-  const handleResetDatabase = () => {
-    store.resetAll();
-    localStorage.removeItem("studyos_logged_in");
-    setIsLoggedIn(false);
-    setShowAuth(false);
-    window.location.reload();
-  };
-
-  // Notification methods
-  const handleMarkRead = (id: string) => {
-    store.markNotificationRead(id);
-  };
-
-  const handleClearNotifications = () => {
-    store.clearAllNotifications();
-  };
-
-  // Central deep linking route handler
-  const handleDeepLink = (lectureId: string, tab: string) => {
+  const handleOpenLecture = (lectureId: string) => {
     setSelectedLectureId(lectureId);
-    setDetailsTabActive(tab);
-    setActiveTab("details");
   };
 
-  // If not logged in, choose between Landing and Auth forms
-  if (!isLoggedIn) {
+  if (!currentUser) {
     if (showAuth) {
       return (
         <AuthPages
           initialView={authView}
-          onAuthSuccess={handleAuthSuccess}
-          onNavigateLanding={() => setShowAuth(false)}
+          onLoginSuccess={handleLoginSuccess}
+          onBackToLanding={() => setShowAuth(false)}
         />
       );
     }
     return (
       <LandingPage
-        onGetStarted={handleGetStarted}
-        onViewDemo={handleViewDemo}
-        onNavigateAuth={(v) => {
-          setAuthView(v);
+        onGetStarted={() => {
+          setAuthView('register');
+          setShowAuth(true);
+        }}
+        onViewDemo={() => {
+          const demoUser = MOCK_USERS.find((user) => user.role === 'Student');
+          if (demoUser) handleLoginSuccess(demoUser);
+        }}
+        onNavigateAuth={(view) => {
+          setAuthView(view);
           setShowAuth(true);
         }}
       />
@@ -170,91 +121,82 @@ export default function App() {
   }
 
   return (
-    <div className="flex bg-[#09090b] text-[#fafafa] min-h-screen font-sans selection:bg-indigo-500/25 overflow-x-hidden md:flex-row flex-col p-4 gap-4">
-      {/* Sidebar Controller */}
+    <div className="min-h-screen bg-[#09090b] flex">
       <Sidebar
-        activeTab={selectedLectureId ? "details" : activeTab}
-        onSelectTab={(tab) => {
+        user={currentUser}
+        activeView={selectedLectureId ? 'details' : activeView}
+        onSelectView={(view) => {
           setSelectedLectureId(null);
-          setActiveTab(tab);
+          setActiveView(view);
         }}
-        user={userProfile}
-        onLogout={handleLogout}
-        unreadCount={unreadCount}
-        notifications={notifications}
-        onMarkRead={handleMarkRead}
-        onClearNotifications={handleClearNotifications}
+        onLogout={() => {
+          setCurrentUser(null);
+          setShowAuth(false);
+        }}
       />
-
-      {/* Main Study Workspace stage */}
-      <main className="flex-1 flex flex-col gap-4 max-w-7xl mx-auto w-full overflow-y-auto">
-        {selectedLectureId ? (
+      <main className="flex-1 overflow-y-auto p-4 text-white">
+        {currentUser.role === 'Admin' ? (
+          <AdminDashboardView currentUser={currentUser} activeTab={activeView} />
+        ) : selectedLectureId ? (
           <LectureDetailsView
             lectureId={selectedLectureId}
             onBack={() => setSelectedLectureId(null)}
-            onNavigateTab={(tab) => setDetailsTabActive(tab)}
+            onNavigateTab={setActiveView}
           />
         ) : (
           <>
-            {activeTab === "dashboard" && (
+            {activeView === 'dashboard' && (
               <DashboardView
                 stats={globalStats}
                 subjects={subjects}
                 recentActivities={recentActivities}
                 lectures={lectures}
-                onUploadClick={() => setActiveTab("lectures")}
-                onNavigateTab={(tab) => setActiveTab(tab)}
-                onSelectLecture={(id) => handleDeepLink(id, "overview")}
+                onUploadClick={() => setActiveView('lectures')}
+                onNavigateTab={setActiveView}
+                onSelectLecture={handleOpenLecture}
                 activityData={activityData}
               />
             )}
-
-            {activeTab === "lectures" && (
+            {activeView === 'lectures' && (
               <LecturesView
                 lectures={lectures}
                 subjects={subjects}
                 onUploadLecture={(title, subjectId, duration, professor) =>
                   mockServices.uploadLecture(title, subjectId, duration, professor)
                 }
-                onSelectLecture={(id) => handleDeepLink(id, "overview")}
+                onSelectLecture={handleOpenLecture}
               />
             )}
-
-            {activeTab === "notes" && <NotesView />}
-
-            {activeTab === "ai-chat" && <AIChatView />}
-
-            {activeTab === "study-guides" && (
-              <StudyGuidesView
-                onOpenGuide={(lectureId, tab) => handleDeepLink(lectureId, tab)}
-              />
+            {activeView === 'notes' && <NotesView />}
+            {activeView === 'chat' && <AIChatView />}
+            {activeView === 'guides' && (
+              <StudyGuidesView onOpenGuide={handleOpenLecture} />
             )}
-
-            {activeTab === "quizzes" && (
-              <QuizzesView
-                onOpenQuiz={(lectureId, tab) => handleDeepLink(lectureId, tab)}
-              />
+            {activeView === 'quizzes' && (
+              <QuizzesView onOpenQuiz={handleOpenLecture} />
             )}
-
-            {activeTab === "concept-maps" && (
-              <ConceptMapsView
-                onOpenMap={(lectureId, tab) => handleDeepLink(lectureId, tab)}
-              />
+            {activeView === 'maps' && (
+              <ConceptMapsView onOpenMap={handleOpenLecture} />
             )}
-
-            {activeTab === "search" && (
-              <SemanticSearchView
-                onSelectLecture={(id) => handleDeepLink(id, "overview")}
-              />
+            {activeView === 'search' && (
+              <SemanticSearchView onSelectLecture={handleOpenLecture} />
             )}
-
-            {activeTab === "analytics" && <AnalyticsView />}
-
-            {activeTab === "settings" && (
+            {activeView === 'analytics' && <AnalyticsView />}
+            {activeView === 'settings' && (
               <SettingsView
-                userProfile={userProfile}
-                onUpdateProfile={(p) => store.updateUser(p)}
-                onResetDatabase={handleResetDatabase}
+                userProfile={{ ...currentUser, plan: currentUser.tier }}
+                onUpdateProfile={(profile) => {
+                  setCurrentUser((user) => user && {
+                    ...user,
+                    name: profile.name,
+                    email: profile.email,
+                    tier: profile.plan,
+                  });
+                }}
+                onResetDatabase={() => {
+                  store.resetAll();
+                  setCurrentUser(null);
+                }}
               />
             )}
           </>
@@ -263,3 +205,5 @@ export default function App() {
     </div>
   );
 }
+
+export default App;

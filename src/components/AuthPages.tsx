@@ -1,339 +1,227 @@
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- */
-
-import React, { useState } from "react";
-import { Sparkles, Mail, Lock, User, ShieldCheck, ArrowLeft, Eye, EyeOff, AlertCircle } from "lucide-react";
+import React, { useState } from 'react';
+import { Sparkles, Mail, Lock, User as UserIcon, ShieldCheck, GraduationCap } from 'lucide-react';
+import { User, UserRole } from '../types';
+import { MOCK_USERS } from '../lib/mockData';
 
 interface AuthPagesProps {
-  initialView: "login" | "register" | "forgot";
-  onAuthSuccess: (userProfile: any) => void;
-  onNavigateLanding: () => void;
+  initialView?: 'login' | 'register';
+  onLoginSuccess: (user: User) => void;
+  onBackToLanding: () => void;
 }
 
-export default function AuthPages({ initialView, onAuthSuccess, onNavigateLanding }: AuthPagesProps) {
-  const [view, setView] = useState<"login" | "register" | "forgot">(initialView);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [name, setName] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [selectedPlan, setSelectedPlan] = useState<"Free" | "Pro" | "Enterprise">("Pro");
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
+export const AuthPages: React.FC<AuthPagesProps> = ({ initialView = 'login', onLoginSuccess, onBackToLanding }) => {
+  const [isLogin, setIsLogin] = useState(initialView === 'login');
+  const [selectedRole, setSelectedRole] = useState<UserRole>('Student');
+  const [email, setEmail] = useState('vatsal@university.edu');
+  const [password, setPassword] = useState('••••••••');
+  const [name, setName] = useState('');
+  const [tier, setTier] = useState<'Free' | 'Pro' | 'Enterprise'>('Pro');
+  const [error, setError] = useState('');
 
-  const handleLogin = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    setSuccess("");
-
-    if (!email || !password) {
-      setError("Please fill in all fields.");
-      return;
+  const handleRoleSwitch = (role: UserRole) => {
+    setSelectedRole(role);
+    setError('');
+    if (role === 'Admin') {
+      setEmail('admin@studyos.edu');
+      setPassword('admin123');
+    } else {
+      setEmail('vatsal@university.edu');
+      setPassword('student123');
     }
-
-    setIsLoading(true);
-    // Simulate delay
-    setTimeout(() => {
-      setIsLoading(false);
-      onAuthSuccess({
-        id: "u-custom",
-        name: email.split("@")[0].toUpperCase() || "Scholar User",
-        email: email,
-        joinedDate: "July 2026",
-        plan: "Pro"
-      });
-    }, 800);
   };
 
-  const handleRegister = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setError("");
-    setSuccess("");
+    setError('');
 
-    if (!email || !password || !name) {
-      setError("Please fill in all fields.");
-      return;
+    if (isLogin) {
+      // Role-based verification
+      const matchedUser = MOCK_USERS.find(
+        (u) => u.email.toLowerCase() === email.toLowerCase() && u.role === selectedRole
+      );
+
+      if (!matchedUser) {
+        setError(`No ${selectedRole} account found with this email. Try the demo credentials above.`);
+        return;
+      }
+
+      if (matchedUser.status === 'Suspended') {
+        setError('This account has been suspended by an Administrator.');
+        return;
+      }
+
+      onLoginSuccess(matchedUser);
+    } else {
+      // Registration defaults to Student role (Admins cannot self-register publicly)
+      const newUser: User = {
+        id: `usr-${Date.now()}`,
+        name: name || 'New Scholar',
+        email,
+        role: 'Student',
+        tier,
+        status: 'Active',
+        joinedDate: new Date().toISOString().split('T')[0],
+        storageUsedGB: 0,
+        lecturesCount: 0,
+      };
+      onLoginSuccess(newUser);
     }
-
-    setIsLoading(true);
-    setTimeout(() => {
-      setIsLoading(false);
-      onAuthSuccess({
-        id: "u-custom-reg",
-        name: name,
-        email: email,
-        joinedDate: "July 2026",
-        plan: selectedPlan
-      });
-    }, 1000);
-  };
-
-  const handleForgot = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    setSuccess("");
-
-    if (!email) {
-      setError("Please provide your email address.");
-      return;
-    }
-
-    setIsLoading(true);
-    setTimeout(() => {
-      setIsLoading(false);
-      setSuccess("If that account exists, we have sent a simulated password recovery link to your inbox.");
-    }, 700);
   };
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-[#fafafa] flex flex-col justify-center items-center px-4 relative overflow-hidden font-sans">
-      {/* Absolute backgrounds */}
-      <div className="absolute top-1/4 left-1/4 w-80 h-80 bg-indigo-600/5 blur-3xl rounded-full pointer-events-none" />
-      <div className="absolute bottom-1/4 right-1/4 w-80 h-80 bg-indigo-500/5 blur-3xl rounded-full pointer-events-none" />
-
-      {/* Back button */}
-      <button
-        onClick={onNavigateLanding}
-        className="absolute top-6 left-6 flex items-center gap-2 text-sm text-[#71717a] hover:text-[#fafafa] transition-colors cursor-pointer group font-mono"
-      >
-        <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform" /> Back to Home
-      </button>
-
-      {/* Main card */}
-      <div className="w-full max-w-md bg-[#18181b] border border-[#27272a] rounded-2xl p-8 shadow-2xl relative">
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-40 h-[1px] bg-gradient-to-r from-transparent via-indigo-500 to-transparent" />
-
-        {/* Brand logo */}
-        <div className="flex flex-col items-center gap-1.5 mb-8 text-center">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center shadow-lg shadow-indigo-500/15">
-            <Sparkles className="w-5.5 h-5.5 text-white" />
-          </div>
-          <span className="text-lg font-bold text-[#fafafa] mt-2 font-display">StudyOS Platform</span>
-          <p className="text-xs text-[#71717a] font-mono">AI-Powered Learning Intelligence Workspace</p>
+    <div className="min-h-screen bg-[#09090b] text-white flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-[#111114] border border-zinc-800/80 rounded-2xl p-8 shadow-2xl">
+        <div className="flex flex-col items-center mb-6">
+          <button onClick={onBackToLanding} className="w-12 h-12 rounded-xl bg-indigo-600 flex items-center justify-center mb-4 hover:bg-indigo-500 transition">
+            <Sparkles className="w-6 h-6 text-white" />
+          </button>
+          <h1 className="text-2xl font-bold tracking-tight">StudyOS Platform</h1>
+          <p className="text-xs text-zinc-400 mt-1">AI-Powered Learning Intelligence Workspace</p>
         </div>
 
-        {/* Error / Success boxes */}
-        {error && (
-          <div className="mb-5 p-3 rounded-xl bg-red-950/45 border border-red-500/30 text-red-300 text-xs flex items-center gap-2 font-mono">
-            <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {success && (
-          <div className="mb-5 p-3 rounded-xl bg-emerald-950/45 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2 font-mono">
-            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>{success}</span>
-          </div>
-        )}
-
-        {/* LOGIN FORM */}
-        {view === "login" && (
-          <form onSubmit={handleLogin} className="flex flex-col gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-[#a1a1aa] uppercase tracking-wider mb-2 font-mono">Email Address</label>
-              <div className="relative">
-                <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#71717a]" />
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@university.edu"
-                  className="w-full pl-10 pr-4 py-3 bg-[#27272a]/30 border border-[#27272a] focus:border-indigo-500/80 rounded-xl text-sm placeholder:text-[#71717a] text-[#fafafa] focus:outline-none transition-colors"
-                />
-              </div>
-            </div>
-
-            <div>
-              <div className="flex justify-between items-center mb-2">
-                <label className="block text-xs font-semibold text-[#a1a1aa] uppercase tracking-wider font-mono">Password</label>
-                <button
-                  type="button"
-                  onClick={() => setView("forgot")}
-                  className="text-xs font-bold text-indigo-400 hover:text-indigo-300 font-mono cursor-pointer"
-                >
-                  Forgot?
-                </button>
-              </div>
-              <div className="relative">
-                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#71717a]" />
-                <input
-                  type={showPassword ? "text" : "password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full pl-10 pr-10 py-3 bg-[#27272a]/30 border border-[#27272a] focus:border-indigo-500/80 rounded-xl text-sm placeholder:text-[#71717a] text-[#fafafa] focus:outline-none transition-colors"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#71717a] hover:text-[#a1a1aa] cursor-pointer"
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-
+        {/* Role-Based Login Toggle */}
+        {isLogin && (
+          <div className="grid grid-cols-2 gap-2 p-1 bg-zinc-900 rounded-xl border border-zinc-800 mb-6">
             <button
-              type="submit"
-              disabled={isLoading}
-              className="w-full py-3 mt-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-semibold text-sm transition-all shadow-md shadow-indigo-500/10 hover:shadow-indigo-500/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 font-mono"
+              type="button"
+              onClick={() => handleRoleSwitch('Student')}
+              className={`flex items-center justify-center gap-2 py-2.5 text-xs font-medium rounded-lg transition ${
+                selectedRole === 'Student'
+                  ? 'bg-indigo-600 text-white shadow'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
             >
-              {isLoading ? "Signing In..." : "Sign In"}
+              <GraduationCap className="w-4 h-4" />
+              Student Login
             </button>
-
-            <div className="text-center text-xs text-[#a1a1aa] mt-4 font-mono">
-              Don't have an account?{" "}
-              <button
-                type="button"
-                onClick={() => setView("register")}
-                className="font-bold text-indigo-400 hover:text-indigo-300 ml-0.5 cursor-pointer"
-              >
-                Create Free Account
-              </button>
-            </div>
-          </form>
+            <button
+              type="button"
+              onClick={() => handleRoleSwitch('Admin')}
+              className={`flex items-center justify-center gap-2 py-2.5 text-xs font-medium rounded-lg transition ${
+                selectedRole === 'Admin'
+                  ? 'bg-emerald-600 text-white shadow'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4" />
+              Admin Portal
+            </button>
+          </div>
         )}
 
-        {/* REGISTER FORM */}
-        {view === "register" && (
-          <form onSubmit={handleRegister} className="flex flex-col gap-4">
+        {error && (
+          <div className="mb-4 p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-400">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {!isLogin && (
             <div>
-              <label className="block text-xs font-semibold text-[#a1a1aa] uppercase tracking-wider mb-2 font-mono">Your Name</label>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
+                Full Name
+              </label>
               <div className="relative">
-                <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#71717a]" />
+                <UserIcon className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3" />
                 <input
                   type="text"
+                  required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Vatsal Patel"
-                  className="w-full pl-10 pr-4 py-3 bg-[#27272a]/30 border border-[#27272a] focus:border-indigo-500/80 rounded-xl text-sm placeholder:text-[#71717a] text-[#fafafa] focus:outline-none transition-colors"
+                  className="w-full bg-zinc-900/90 border border-zinc-800 rounded-xl pl-10 pr-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500"
                 />
               </div>
             </div>
+          )}
 
-            <div>
-              <label className="block text-xs font-semibold text-[#a1a1aa] uppercase tracking-wider mb-2 font-mono">Academic Email</label>
-              <div className="relative">
-                <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#71717a]" />
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="vatsal@university.edu"
-                  className="w-full pl-10 pr-4 py-3 bg-[#27272a]/30 border border-[#27272a] focus:border-indigo-500/80 rounded-xl text-sm placeholder:text-[#71717a] text-[#fafafa] focus:outline-none transition-colors"
-                />
-              </div>
+          <div>
+            <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
+              {selectedRole === 'Admin' && isLogin ? 'Administrator Email' : 'Academic Email'}
+            </label>
+            <div className="relative">
+              <Mail className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3" />
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder={selectedRole === 'Admin' ? 'admin@studyos.edu' : 'name@university.edu'}
+                className="w-full bg-zinc-900/90 border border-zinc-800 rounded-xl pl-10 pr-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500"
+              />
             </div>
+          </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-[#a1a1aa] uppercase tracking-wider mb-2 font-mono">Create Password</label>
-              <div className="relative">
-                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#71717a]" />
-                <input
-                  type={showPassword ? "text" : "password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full pl-10 pr-10 py-3 bg-[#27272a]/30 border border-[#27272a] focus:border-indigo-500/80 rounded-xl text-sm placeholder:text-[#71717a] text-[#fafafa] focus:outline-none transition-colors"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#71717a] hover:text-[#a1a1aa] cursor-pointer"
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
+          <div>
+            <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
+              Password
+            </label>
+            <div className="relative">
+              <Lock className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3" />
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full bg-zinc-900/90 border border-zinc-800 rounded-xl pl-10 pr-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500"
+              />
             </div>
+          </div>
 
+          {!isLogin && (
             <div>
-              <label className="block text-xs font-semibold text-[#a1a1aa] uppercase tracking-wider mb-2 font-mono">Select Tier</label>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
+                Select Tier
+              </label>
               <div className="grid grid-cols-3 gap-2">
-                {[
-                  { id: "Free", price: "$0" },
-                  { id: "Pro", price: "$9/mo" },
-                  { id: "Enterprise", price: "$19" }
-                ].map((plan) => (
+                {(['Free', 'Pro', 'Enterprise'] as const).map((plan) => (
                   <button
-                    key={plan.id}
+                    key={plan}
                     type="button"
-                    onClick={() => setSelectedPlan(plan.id as any)}
-                    className={`p-2.5 rounded-xl border text-center transition-all cursor-pointer ${
-                      selectedPlan === plan.id
-                        ? "bg-indigo-500/10 border-indigo-500/60 text-indigo-400 font-mono"
-                        : "bg-[#27272a]/30 border border-[#27272a] text-[#71717a] hover:border-[#27272a]/80 font-mono"
+                    onClick={() => setTier(plan)}
+                    className={`py-2 px-3 rounded-xl border text-xs font-medium transition ${
+                      tier === plan
+                        ? 'bg-indigo-600/20 border-indigo-500 text-indigo-300'
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-400'
                     }`}
                   >
-                    <div className="text-xs font-bold">{plan.id}</div>
-                    <div className="text-[10px] text-[#71717a]">{plan.price}</div>
+                    {plan}
                   </button>
                 ))}
               </div>
             </div>
+          )}
 
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="w-full py-3 mt-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-semibold text-sm transition-all shadow-md shadow-indigo-500/10 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 font-mono"
-            >
-              {isLoading ? "Creating Account..." : "Create Account"}
-            </button>
+          <button
+            type="submit"
+            className={`w-full py-2.5 rounded-xl font-medium text-sm transition shadow-lg ${
+              selectedRole === 'Admin' && isLogin
+                ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                : 'bg-indigo-600 hover:bg-indigo-500 text-white'
+            }`}
+          >
+            {isLogin ? `Sign In as ${selectedRole}` : 'Create Student Account'}
+          </button>
+        </form>
 
-            <div className="text-center text-xs text-[#a1a1aa] mt-4 font-mono font-bold">
-              Already have an account?{" "}
-              <button
-                type="button"
-                onClick={() => setView("login")}
-                className="text-indigo-400 hover:text-indigo-300 ml-0.5 cursor-pointer"
-              >
+        <div className="mt-6 text-center text-xs text-zinc-400">
+          {isLogin ? (
+            <>
+              Don't have a student account?{' '}
+              <button onClick={() => { setIsLogin(false); setSelectedRole('Student'); }} className="text-indigo-400 hover:underline">
+                Create Free Account
+              </button>
+            </>
+          ) : (
+            <>
+              Already have an account?{' '}
+              <button onClick={() => setIsLogin(true)} className="text-indigo-400 hover:underline">
                 Sign In
               </button>
-            </div>
-          </form>
-        )}
-
-        {/* FORGOT PASSWORD FORM */}
-        {view === "forgot" && (
-          <form onSubmit={handleForgot} className="flex flex-col gap-4">
-            <p className="text-xs text-[#a1a1aa] leading-relaxed">
-              Enter your email address below, and we will simulate sending a password reset verification link to recover your account.
-            </p>
-
-            <div>
-              <label className="block text-xs font-semibold text-[#a1a1aa] uppercase tracking-wider mb-2 font-mono">Email Address</label>
-              <div className="relative">
-                <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#71717a]" />
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="vatsal@university.edu"
-                  className="w-full pl-10 pr-4 py-3 bg-[#27272a]/30 border border-[#27272a] focus:border-indigo-500/80 rounded-xl text-sm placeholder:text-[#71717a] text-[#fafafa] focus:outline-none transition-colors"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="w-full py-3 mt-1 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-semibold text-sm transition-all shadow-md shadow-indigo-500/10 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 font-mono"
-            >
-              {isLoading ? "Requesting Recovery..." : "Send Reset Link"}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setView("login")}
-              className="text-xs text-center font-bold text-indigo-400 hover:text-indigo-300 cursor-pointer font-mono"
-            >
-              Back to Sign In
-            </button>
-          </form>
-        )}
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
-}
+};

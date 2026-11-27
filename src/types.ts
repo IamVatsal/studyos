@@ -3,13 +3,36 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+export type UserRole = 'Student' | 'Admin';
+
 export interface User {
   id: string;
   name: string;
   email: string;
-  avatarUrl?: string;
+  role: UserRole;
+  tier: 'Free' | 'Pro' | 'Enterprise';
+  status: 'Active' | 'Suspended';
   joinedDate: string;
-  plan: "Free" | "Pro" | "Enterprise";
+  storageUsedGB: number;
+  lecturesCount: number;
+}
+
+export interface SystemNotification {
+  id: string;
+  title: string;
+  message: string;
+  type: 'System' | 'Billing' | 'Study' | 'Alert';
+  targetAudience: 'All' | 'Free' | 'Pro' | 'Enterprise';
+  sentAt: string;
+}
+
+export interface AdminLog {
+  id: string;
+  action: string;
+  actor: string;
+  target: string;
+  timestamp: string;
+  status: 'Success' | 'Warning' | 'Error';
 }
 
 export interface Subject {

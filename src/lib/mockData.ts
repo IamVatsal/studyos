@@ -13,20 +13,103 @@ import {
   StudyActivity,
   RecentActivity,
   AppNotification,
-  ChatMessage
+  ChatMessage,
+  SystemNotification,
+  AdminLog
 } from "../types";
 
 // ==========================================
 // 1. Initial Mock Datasets
 // ==========================================
 
+export const MOCK_USERS: User[] = [
+  {
+    id: 'usr-admin-01',
+    name: 'System Administrator',
+    email: 'admin@studyos.edu',
+    role: 'Admin',
+    tier: 'Enterprise',
+    status: 'Active',
+    joinedDate: '2026-01-10',
+    storageUsedGB: 2.1,
+    lecturesCount: 0,
+  },
+  {
+    id: 'usr-stu-01',
+    name: 'Vatsal Patel',
+    email: 'vatsal@university.edu',
+    role: 'Student',
+    tier: 'Pro',
+    status: 'Active',
+    joinedDate: '2026-02-14',
+    storageUsedGB: 12.4,
+    lecturesCount: 4,
+  },
+  {
+    id: 'usr-stu-02',
+    name: 'Kashish Samanta',
+    email: 'kashish@university.edu',
+    role: 'Student',
+    tier: 'Enterprise',
+    status: 'Active',
+    joinedDate: '2026-02-18',
+    storageUsedGB: 18.7,
+    lecturesCount: 7,
+  },
+  {
+    id: 'usr-stu-03',
+    name: 'Prachi Vaishnav',
+    email: 'prachi@university.edu',
+    role: 'Student',
+    tier: 'Free',
+    status: 'Active',
+    joinedDate: '2026-03-02',
+    storageUsedGB: 1.8,
+    lecturesCount: 2,
+  },
+  {
+    id: 'usr-stu-04',
+    name: 'Nihal Shah',
+    email: 'nihal@university.edu',
+    role: 'Student',
+    tier: 'Pro',
+    status: 'Suspended',
+    joinedDate: '2026-03-15',
+    storageUsedGB: 9.2,
+    lecturesCount: 3,
+  },
+];
+
+export const MOCK_ADMIN_LOGS: AdminLog[] = [
+  { id: 'log-1', action: 'AI Preprocessing Completed', actor: 'Gemini Engine', target: 'Process Synchronization.mp4', timestamp: '8 mins ago', status: 'Success' },
+  { id: 'log-2', action: 'Subscription Upgraded (Pro)', actor: 'Vatsal Patel', target: 'Stripe/Razorpay Webhook', timestamp: '1 hour ago', status: 'Success' },
+  { id: 'log-3', action: 'Storage Quota Warning (90%)', actor: 'System Monitor', target: 'kashish@university.edu', timestamp: '3 hours ago', status: 'Warning' },
+  { id: 'log-4', action: 'Account Suspended', actor: 'admin@studyos.edu', target: 'nihal@university.edu', timestamp: '1 day ago', status: 'Error' },
+];
+
+export const PLATFORM_GROWTH_DATA = [
+  { month: 'Jun', activeStudents: 120, aiQueries: 1450, revenue: 420 },
+  { month: 'Jul', activeStudents: 195, aiQueries: 2380, revenue: 690 },
+  { month: 'Aug', activeStudents: 310, aiQueries: 4120, revenue: 1140 },
+  { month: 'Sep', activeStudents: 460, aiQueries: 6290, revenue: 1780 },
+  { month: 'Oct', activeStudents: 640, aiQueries: 8940, revenue: 2450 },
+  { month: 'Nov', activeStudents: 890, aiQueries: 12400, revenue: 3390 },
+];
+
+
+
+
+
 export const INITIAL_USER: User = {
   id: "u-1",
   name: "Vatsal Patel",
   email: "vatsalpatel0609@gmail.com",
-  avatarUrl: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
+  role: "Student",
+  tier: "Pro",
+  status: "Active",
   joinedDate: "July 2026",
-  plan: "Pro"
+  storageUsedGB: 0,
+  lecturesCount: 0,
 };
 
 export const INITIAL_SUBJECTS: Subject[] = [
