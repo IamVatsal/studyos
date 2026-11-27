@@ -247,7 +247,7 @@ export default function DashboardView({
             </button>
           </div>
 
-          <div className="space-y-3 flex-1 overflow-y-auto max-h-[300px] pr-1">
+          <div className="space-y-3 flex-1 overflow-y-auto max-h-[300px] pr-1 scrollbar-none">
             {lectures.map((lec) => (
               <div
                 key={lec.id}

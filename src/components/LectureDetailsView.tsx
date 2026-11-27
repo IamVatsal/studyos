@@ -405,7 +405,7 @@ To prevent this state, we break one of Edward Coffman's 4 conditions. For exampl
                 <h3 className="text-sm font-bold text-[#fafafa] border-b border-[#27272a]/60 pb-1.5 flex items-center gap-2 font-display">
                   <BookOpen className="w-4 h-4 text-indigo-400" /> Key Glossary Terminology
                 </h3>
-                <div className="space-y-2.5 max-h-[220px] overflow-y-auto pr-1">
+                <div className="space-y-2.5 max-h-[220px] overflow-y-auto pr-1 scrollbar-none">
                   {lecture.definitions?.map((def, i) => (
                     <div key={i} className="p-2.5 rounded-xl bg-[#27272a]/20 border border-[#27272a]">
                       <span className="text-xs font-bold text-indigo-400">{def.term}</span>
