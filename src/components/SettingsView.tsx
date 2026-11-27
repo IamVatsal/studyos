@@ -1,0 +1,189 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState } from "react";
+import { Settings, User, Sliders, Bell, Sparkles, HardDrive, AlertTriangle, RefreshCw } from "lucide-react";
+import { store } from "../lib/mockData";
+
+interface SettingsViewProps {
+  userProfile: any;
+  onUpdateProfile: (p: any) => void;
+  onResetDatabase: () => void;
+}
+
+export default function SettingsView({ userProfile, onUpdateProfile, onResetDatabase }: SettingsViewProps) {
+  const [name, setName] = useState(userProfile.name);
+  const [email, setEmail] = useState(userProfile.email);
+  const [plan, setPlan] = useState(userProfile.plan);
+
+  const [emailNotif, setEmailNotif] = useState(true);
+  const [weeklyReport, setWeeklyReport] = useState(true);
+  const [aiCreativity, setAiCreativity] = useState("concise");
+
+  const [saving, setSaving] = useState(false);
+  const [successMsg, setSuccessMsg] = useState("");
+
+  const handleSaveProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setSuccessMsg("");
+
+    setTimeout(() => {
+      onUpdateProfile({ name, email, plan });
+      setSaving(false);
+      setSuccessMsg("Settings updated successfully!");
+    }, 700);
+  };
+
+  return (
+    <div className="max-w-3xl mx-auto space-y-6 text-left">
+      {/* Top Title */}
+      <div>
+        <h1 className="text-2xl font-extrabold text-[#fafafa] tracking-tight font-display">System Settings</h1>
+        <p className="text-sm text-[#a1a1aa]">Manage your workspace account preferences, notification scopes, and AI engines.</p>
+      </div>
+
+      {successMsg && (
+        <div className="p-3 bg-emerald-950/45 border border-emerald-500/30 text-emerald-300 text-xs rounded-xl flex items-center gap-2 font-mono">
+          <span>{successMsg}</span>
+        </div>
+      )}
+
+      {/* Profile Form */}
+      <div className="bg-[#18181b] border border-[#27272a] rounded-2xl p-6 space-y-4">
+        <h3 className="text-sm font-bold text-[#fafafa] border-b border-[#27272a] pb-2 flex items-center gap-2 font-display">
+          <User className="w-4 h-4 text-indigo-400" /> Account Identity Profile
+        </h3>
+
+        <form onSubmit={handleSaveProfile} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-[#a1a1aa] mb-1.5 font-mono">User Handle Name</label>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="w-full px-3 py-2 bg-[#27272a]/30 border border-[#27272a] rounded-xl text-xs focus:outline-none focus:border-indigo-500 text-[#fafafa] font-medium"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#a1a1aa] mb-1.5 font-mono">Primary Scholar Email</label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full px-3 py-2 bg-[#27272a]/30 border border-[#27272a] rounded-xl text-xs focus:outline-none focus:border-indigo-500 text-[#fafafa] font-medium"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-[#a1a1aa] mb-1.5 font-mono">Subscription Tier</label>
+            <div className="grid grid-cols-3 gap-3">
+              {["Free", "Pro", "Enterprise"].map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setPlan(t)}
+                  className={`p-3 rounded-xl border text-center text-xs font-bold transition-all cursor-pointer ${
+                    plan === t
+                      ? "bg-indigo-500/10 border-indigo-500/45 text-indigo-400"
+                      : "bg-[#27272a]/30 border border-[#27272a] text-[#71717a] hover:border-[#27272a]/80"
+                  }`}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex justify-end pt-2">
+            <button
+              type="submit"
+              className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs px-5 py-2.5 rounded-xl transition-all shadow-md cursor-pointer font-mono"
+            >
+              {saving ? "Saving Changes..." : "Save Profile Details"}
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {/* AI Customization */}
+      <div className="bg-[#18181b] border border-[#27272a] rounded-2xl p-6 space-y-4">
+        <h3 className="text-sm font-bold text-[#fafafa] border-b border-[#27272a] pb-2 flex items-center gap-2 font-display">
+          <Sparkles className="w-4 h-4 text-indigo-400" /> AI Tutor Tuning Preferences
+        </h3>
+
+        <div className="space-y-3">
+          <span className="text-xs text-[#a1a1aa] block mb-1">Set the detail density and formatting layout for your custom study room tutor replies:</span>
+          <div className="grid grid-cols-3 gap-3">
+            {[
+              { id: "concise", label: "Concise Summarized", desc: "Short review cards" },
+              { id: "elaborate", label: "Heavy Academic", desc: "Formulas and math steps" },
+              { id: "interactive", label: "Interactive Socratic", desc: "Asks follow-up tests" }
+            ].map((pref) => (
+              <button
+                key={pref.id}
+                type="button"
+                onClick={() => setAiCreativity(pref.id)}
+                className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+                  aiCreativity === pref.id
+                    ? "bg-indigo-500/10 border-indigo-500/40 text-indigo-400"
+                    : "bg-[#27272a]/30 border border-[#27272a] text-[#71717a] hover:border-[#27272a]/80"
+                }`}
+              >
+                <div className="text-xs font-bold font-display">{pref.label}</div>
+                <p className="text-[10px] text-[#71717a] mt-0.5 leading-snug font-mono">{pref.desc}</p>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Storage Limit Info */}
+      <div className="bg-[#18181b] border border-[#27272a] rounded-2xl p-6 space-y-4">
+        <h3 className="text-sm font-bold text-[#fafafa] border-b border-[#27272a] pb-2 flex items-center gap-2 font-display">
+          <HardDrive className="w-4 h-4 text-indigo-400" /> Workspace Locker Storage Limit
+        </h3>
+
+        <div className="space-y-3">
+          <div className="flex justify-between items-center text-xs">
+            <span className="text-[#a1a1aa] font-semibold">Study Locker Allocation</span>
+            <span className="text-[#fafafa] font-bold font-mono">1.2 GB / 15 GB Used</span>
+          </div>
+          <div className="h-2 w-full bg-[#27272a] rounded-full overflow-hidden">
+            <div className="h-full w-[8%] bg-gradient-to-r from-blue-500 to-indigo-500 rounded-full" />
+          </div>
+          <p className="text-[10px] text-[#71717a] leading-relaxed font-mono">
+            Your audio transcribing records and textbook chapters occupy 8% of your overall free tier limits. Upgrade to Enterprise for unlimited space allocations.
+          </p>
+        </div>
+      </div>
+
+      {/* Danger Zone */}
+      <div className="bg-red-950/10 border border-red-500/25 rounded-2xl p-6 space-y-4">
+        <h3 className="text-sm font-bold text-red-400 border-b border-red-500/20 pb-2 flex items-center gap-2 font-display">
+          <AlertTriangle className="w-4 h-4" /> Hard Reset Danger Zone
+        </h3>
+
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 text-xs">
+          <div>
+            <h4 className="font-bold text-[#fafafa] font-display">Reset Local Mock Database</h4>
+            <p className="text-[#a1a1aa] mt-1 leading-relaxed">
+              Wipes all custom uploads, quiz scorecard records, and AI chat histories, reloading original seed workspace materials.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onResetDatabase}
+            className="px-4 py-2.5 bg-red-950/30 hover:bg-red-950/50 text-red-400 border border-red-500/20 rounded-xl font-bold flex items-center gap-2 transition-colors cursor-pointer font-mono"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> Reset Database State
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

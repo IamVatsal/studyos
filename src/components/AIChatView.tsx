@@ -1,0 +1,230 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState, useEffect, useRef } from "react";
+import {
+  MessageSquare,
+  Send,
+  Loader2,
+  Sparkles,
+  Trash2,
+  Plus,
+  Compass,
+  Code,
+  Layers,
+  ChevronRight,
+  Database
+} from "lucide-react";
+import { ChatMessage } from "../types";
+import { mockServices } from "../lib/mockServices";
+import { store } from "../lib/mockData";
+
+export default function AIChatView() {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [input, setInput] = useState("");
+  const [isThinking, setIsThinking] = useState(false);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  // Load chat history from mock storage
+  useEffect(() => {
+    setMessages(store.getChatHistory());
+
+    const unsubscribe = store.subscribe(() => {
+      setMessages(store.getChatHistory());
+    });
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, isThinking]);
+
+  const handleSendChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!input.trim() || isThinking) return;
+
+    const text = input;
+    setInput("");
+
+    // optimistic update to user UI
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `m-opt-user-${Date.now()}`,
+        sender: "user",
+        text,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      }
+    ]);
+
+    setIsThinking(true);
+
+    try {
+      // Call mock AI service with latency
+      await mockServices.sendChatMessage(text);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsThinking(false);
+    }
+  };
+
+  const handleClearChatHistory = () => {
+    store.resetAll(); // Normally resets everything, but let's just clear chat history
+    const storeObj = (store as any).data;
+    storeObj.chatHistory = [
+      { id: "m-1", sender: "ai", text: "Hello! I am your StudyOS learning companion. Let's start a fresh discussion. Ask me any question!", timestamp: "Just now" }
+    ];
+    store.saveToLocalStorage();
+  };
+
+  const starterSuggestions = [
+    { text: "Explain Deadlock prevention simply", icon: Compass, color: "text-indigo-400 border-indigo-500/10 bg-indigo-500/10" },
+    { text: "How does a B-Tree Index speed up SQL queries?", icon: Database, color: "text-blue-400 border-blue-500/10 bg-blue-500/10" },
+    { text: "What is the Backpropagation calculus formula?", icon: Code, color: "text-indigo-400 border-indigo-500/10 bg-indigo-500/10" },
+    { text: "Explain Coffman hold and wait condition", icon: Layers, color: "text-emerald-400 border-emerald-500/10 bg-emerald-500/10" }
+  ];
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-[calc(100vh-140px)]">
+      {/* LEFT SIDEBAR: Conversational logs */}
+      <div className="lg:col-span-3 bg-[#18181b] border border-[#27272a] rounded-2xl p-4 flex flex-col justify-between h-full">
+        <div className="space-y-4">
+          <div className="flex justify-between items-center pb-2 border-b border-[#27272a]">
+            <span className="text-xs font-bold text-[#fafafa] uppercase tracking-widest font-mono">Chat History</span>
+            <button
+              onClick={handleClearChatHistory}
+              className="p-1 text-[#71717a] hover:text-red-400 rounded transition-colors cursor-pointer"
+              title="Clear Thread"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="space-y-2 overflow-y-auto max-h-[400px] pr-1">
+            <button className="w-full text-left p-3.5 rounded-xl bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 text-xs font-bold flex items-center justify-between font-mono">
+              <span className="truncate">Process Synchronization & Threads</span>
+              <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+            </button>
+            <button className="w-full text-left p-3.5 rounded-xl bg-transparent border border-transparent text-[#71717a] hover:text-[#a1a1aa] text-xs font-semibold flex items-center justify-between font-mono">
+              <span className="truncate">Relational SQL Index Tuning</span>
+              <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+            </button>
+          </div>
+        </div>
+
+        <div className="p-3 bg-[#27272a]/30 border border-[#27272a]/60 rounded-xl flex items-center gap-2">
+          <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+          <span className="text-[10px] uppercase font-bold text-[#71717a] font-mono">StudyOS Tutor Core v1.2</span>
+        </div>
+      </div>
+
+      {/* MAIN CHAT SCREEN */}
+      <div className="lg:col-span-9 bg-[#18181b] border border-[#27272a] rounded-2xl p-5 flex flex-col justify-between h-full overflow-hidden">
+        {/* Chat top header banner */}
+        <div className="flex justify-between items-center pb-3 border-b border-[#27272a] shrink-0">
+          <div className="flex items-center gap-2.5 text-left">
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center">
+              <Sparkles className="w-4.5 h-4.5 text-[#fafafa]" />
+            </div>
+            <div>
+              <h2 className="text-sm font-extrabold text-[#fafafa] font-display">StudyOS AI Workspace Tutor</h2>
+              <span className="text-[10px] text-[#71717a] font-mono">Ask theoretical questions across uploaded curricula</span>
+            </div>
+          </div>
+          <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 font-extrabold uppercase font-mono">
+            Deep-Thinking Mode
+          </span>
+        </div>
+
+        {/* Chat Bubbles Container */}
+        <div className="flex-1 overflow-y-auto py-4 space-y-4 pr-1 scrollbar-thin">
+          {messages.length === 0 ? (
+            /* EMPTY CONVERSATION VIEW */
+            <div className="h-full flex flex-col items-center justify-center text-center max-w-lg mx-auto py-8">
+              <div className="w-12 h-12 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center mb-4">
+                <Sparkles className="w-6 h-6 animate-pulse" />
+              </div>
+              <h3 className="text-base font-bold text-[#fafafa] font-display">How can I help you study today?</h3>
+              <p className="text-xs text-[#a1a1aa] mt-1 mb-8 leading-relaxed">
+                I have transcribed your class recording waveforms and categorized your textbook notes. Ask me any question, write formula breakdowns, or request practice queries!
+              </p>
+
+              {/* Suggestions Grid */}
+              <div className="grid grid-cols-2 gap-3 w-full">
+                {starterSuggestions.map((item, idx) => (
+                  <button
+                    key={idx}
+                    onClick={() => setInput(item.text)}
+                    className={`p-3.5 rounded-xl border text-left text-[11px] transition-all flex flex-col justify-between gap-3 hover:scale-[1.01] hover:border-indigo-500/40 cursor-pointer ${item.color}`}
+                  >
+                    <item.icon className="w-4.5 h-4.5 mb-1 shrink-0" />
+                    <span className="font-bold text-[#fafafa] line-clamp-2 font-display">{item.text}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            messages.map((msg) => (
+              <div
+                key={msg.id}
+                className={`flex gap-4 max-w-[85%] ${msg.sender === "user" ? "ml-auto flex-row-reverse" : "mr-auto"}`}
+              >
+                <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 ${
+                  msg.sender === "user"
+                    ? "bg-indigo-600 text-[#fafafa]"
+                    : "bg-[#27272a] border border-[#27272a] text-indigo-400 shadow"
+                }`}>
+                  {msg.sender === "user" ? "U" : "AI"}
+                </div>
+                <div className={`p-4 rounded-2xl text-xs space-y-2 leading-relaxed ${
+                  msg.sender === "user"
+                    ? "bg-indigo-500/10 border border-indigo-500/30 text-indigo-200 rounded-tr-none text-left"
+                    : "bg-[#27272a]/20 border border-[#27272a] text-[#fafafa] rounded-tl-none text-left shadow-sm"
+                }`}>
+                  <p className="whitespace-pre-line">{msg.text}</p>
+                  <div className="text-[8px] text-[#71717a] text-right mt-1.5 font-mono">{msg.timestamp}</div>
+                </div>
+              </div>
+            ))
+          )}
+
+          {/* Typing Indicator */}
+          {isThinking && (
+            <div className="flex gap-4 mr-auto items-center">
+              <div className="w-8 h-8 rounded-lg bg-[#27272a] border border-[#27272a] text-indigo-400 flex items-center justify-center font-bold text-xs shrink-0">
+                AI
+              </div>
+              <div className="p-3 bg-[#27272a]/40 rounded-xl text-xs text-[#71717a] flex items-center gap-2 border border-[#27272a]/60">
+                <Loader2 className="w-3.5 h-3.5 text-indigo-400 animate-spin" />
+                <span>Thinking... Analyzing study slides</span>
+              </div>
+            </div>
+          )}
+
+          <div ref={bottomRef} />
+        </div>
+
+        {/* Input Text Form */}
+        <form onSubmit={handleSendChat} className="flex gap-2 pt-3 border-t border-[#27272a]/40 shrink-0">
+          <input
+            type="text"
+            placeholder="Type your academic question here (e.g., 'What are the 4 conditions for a deadlock?')"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            className="flex-1 px-4 py-3 bg-[#27272a]/30 border border-[#27272a] focus:border-indigo-500/80 rounded-xl text-xs focus:outline-none placeholder:text-[#71717a] text-[#fafafa] transition-all"
+          />
+          <button
+            type="submit"
+            disabled={isThinking || !input.trim()}
+            className="p-3 bg-gradient-to-tr from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-xl cursor-pointer disabled:opacity-40 transition-colors shrink-0"
+          >
+            <Send className="w-4.5 h-4.5" />
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,6 @@
+{
+  "name": "StudyOS",
+  "description": "AI-Powered Learning Intelligence Platform that organizes lecture recordings, PDFs, and notes into interactive study materials, quizzes, and concept maps.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
