@@ -1,0 +1,528 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector]
+}
+
+// ==========================================
+// Enums
+// ==========================================
+
+enum UserRole {
+  Student
+  Admin
+}
+
+enum SubscriptionTier {
+  Free
+  Pro
+  Enterprise
+}
+
+enum UserStatus {
+  Active
+  Suspended
+}
+
+enum AiCreativity {
+  concise
+  elaborate
+  interactive
+}
+
+enum LectureStatus {
+  Processing
+  Ready
+  Failed
+}
+
+enum ConceptNodeType {
+  root
+  category
+  concept
+  detail
+}
+
+enum ChatSender {
+  user
+  ai
+}
+
+enum RecentActivityType {
+  upload
+  chat
+  quiz
+  guide
+}
+
+enum SystemNotificationType {
+  System
+  Billing
+  Study
+  Alert
+}
+
+enum TargetAudience {
+  All
+  Free
+  Pro
+  Enterprise
+}
+
+enum UserNotificationType {
+  success
+  info
+  warning
+}
+
+enum AuditLogStatus {
+  Success
+  Warning
+  Error
+}
+
+// ==========================================
+// Core Identity & System Config
+// ==========================================
+
+model User {
+  id               String           @id @default(uuid()) @db.Uuid
+  name             String
+  email            String           @unique
+  passwordHash     String           @map("password_hash")
+  role             UserRole         @default(Student)
+  tier             SubscriptionTier @default(Free)
+  status           UserStatus       @default(Active)
+  storageUsedBytes BigInt           @default(0) @map("storage_used_bytes")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  settings                UserSettings?
+  subjects                Subject[]
+  lectures                Lecture[]
+  lectureChunks           LectureChunk[]
+  studyGuides             StudyGuide[]
+  quizzes                 Quiz[]
+  quizAttempts            QuizAttempt[]
+  conceptMaps             ConceptMap[]
+  notes                   Note[]
+  chatThreads             ChatThread[]
+  studyActivities         StudyActivity[]
+  recentActivities        RecentActivity[]
+  userNotifications       UserNotification[]
+  sentSystemNotifications SystemNotification[] @relation("SentSystemNotifications")
+  adminAuditLogs          AdminAuditLog[]
+  updatedSystemConfigs    SystemConfig[]
+
+  @@map("users")
+}
+
+model UserSettings {
+  userId             String       @id @map("user_id") @db.Uuid
+  emailNotifications Boolean      @default(true) @map("email_notifications")
+  weeklyReport       Boolean      @default(true) @map("weekly_report")
+  aiCreativity       AiCreativity @default(concise) @map("ai_creativity")
+  updatedAt          DateTime     @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_settings")
+}
+
+model SystemConfig {
+  id          Int      @id @default(1)
+  aiModel     String   @default("gemini-2.5-pro") @map("ai_model")
+  ragEnabled  Boolean  @default(true) @map("rag_enabled")
+  maxUploadMB Int      @default(2048) @map("max_upload_mb")
+  updatedById String?  @map("updated_by") @db.Uuid
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  updatedBy User? @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("system_config")
+}
+
+// ==========================================
+// Subjects, Lectures & Vector RAG
+// ==========================================
+
+model Subject {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  name      String
+  color     String   @default("indigo")
+  icon      String   @default("BookOpen")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lectures    Lecture[]
+  studyGuides StudyGuide[]
+  quizzes     Quiz[]
+  conceptMaps ConceptMap[]
+  notes       Note[]
+
+  @@unique([userId, name])
+  @@index([userId])
+  @@map("subjects")
+}
+
+model Lecture {
+  id              String        @id @default(uuid()) @db.Uuid
+  userId          String        @map("user_id") @db.Uuid
+  subjectId       String        @map("subject_id") @db.Uuid
+  title           String
+  professor       String        @default("Guest Lecturer")
+  lectureDate     DateTime      @default(now()) @map("lecture_date") @db.Date
+  durationSeconds Int           @default(0) @map("duration_seconds")
+  fileUrl         String?       @map("file_url")
+  fileSizeBytes   BigInt        @default(0) @map("file_size_bytes")
+  mimeType        String?       @map("mime_type")
+  thumbnailUrl    String?       @map("thumbnail_url")
+  status          LectureStatus @default(Processing)
+  progress        Int           @default(0)
+  summary         String?       @db.Text
+  keyTopics       String[]      @default([]) @map("key_topics")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  user               User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject            Subject                    @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  definitions        LectureDefinition[]
+  transcriptSegments LectureTranscriptSegment[]
+  chunks             LectureChunk[]
+  studyGuides        StudyGuide[]
+  quizzes            Quiz[]
+  conceptMaps        ConceptMap[]
+  chatThreads        ChatThread[]
+
+  @@index([userId, createdAt])
+  @@index([subjectId])
+  @@map("lectures")
+}
+
+model LectureDefinition {
+  id         String @id @default(uuid()) @db.Uuid
+  lectureId  String @map("lecture_id") @db.Uuid
+  term       String
+  definition String @db.Text
+
+  lecture Lecture @relation(fields: [lectureId], references: [id], onDelete: Cascade)
+
+  @@index([lectureId])
+  @@map("lecture_definitions")
+}
+
+model LectureTranscriptSegment {
+  id             String @id @default(uuid()) @db.Uuid
+  lectureId      String @map("lecture_id") @db.Uuid
+  seqIndex       Int    @map("seq_index")
+  speaker        String @default("Speaker")
+  timestampLabel String @map("timestamp_label")
+  text           String @db.Text
+
+  lecture Lecture @relation(fields: [lectureId], references: [id], onDelete: Cascade)
+
+  @@index([lectureId, seqIndex])
+  @@map("lecture_transcript_segments")
+}
+
+model LectureChunk {
+  id              String                       @id @default(uuid()) @db.Uuid
+  lectureId       String                       @map("lecture_id") @db.Uuid
+  userId          String                       @map("user_id") @db.Uuid
+  chunkIndex      Int                          @map("chunk_index")
+  content         String                       @db.Text
+  startTime       String?                      @map("start_time")
+  relatedConcepts String[]                     @default([]) @map("related_concepts")
+  embedding       Unsupported("vector(768)")?
+  createdAt       DateTime                     @default(now()) @map("created_at")
+
+  lecture Lecture @relation(fields: [lectureId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, lectureId])
+  @@map("lecture_chunks")
+}
+
+// ==========================================
+// Study Guides, Quizzes, Concept Maps & Notes
+// ==========================================
+
+model StudyGuide {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  subjectId   String   @map("subject_id") @db.Uuid
+  lectureId   String?  @map("lecture_id") @db.Uuid
+  title       String
+  progress    Int      @default(0)
+  lastUpdated DateTime @updatedAt @map("last_updated")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user     User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject  Subject             @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  lecture  Lecture?            @relation(fields: [lectureId], references: [id], onDelete: SetNull)
+  chapters StudyGuideChapter[]
+
+  @@index([userId])
+  @@index([lectureId])
+  @@map("study_guides")
+}
+
+model StudyGuideChapter {
+  id             String @id @default(uuid()) @db.Uuid
+  studyGuideId   String @map("study_guide_id") @db.Uuid
+  orderIndex     Int    @map("order_index")
+  title          String
+  content        String @db.Text
+  keyPoints      Json   @default("[]") @map("key_points")
+  definitions    Json   @default("[]")
+  examples       Json   @default("[]")
+  commonMistakes Json   @default("[]") @map("common_mistakes")
+  vivaQuestions  Json   @default("[]") @map("viva_questions")
+
+  studyGuide StudyGuide @relation(fields: [studyGuideId], references: [id], onDelete: Cascade)
+
+  @@index([studyGuideId, orderIndex])
+  @@map("study_guide_chapters")
+}
+
+model Quiz {
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  subjectId        String   @map("subject_id") @db.Uuid
+  lectureId        String?  @map("lecture_id") @db.Uuid
+  title            String
+  timeLimitSeconds Int      @default(600) @map("time_limit_seconds")
+  highScore        Int?     @map("high_score")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject   Subject        @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  lecture   Lecture?       @relation(fields: [lectureId], references: [id], onDelete: SetNull)
+  questions QuizQuestion[]
+  attempts  QuizAttempt[]
+
+  @@index([userId])
+  @@index([lectureId])
+  @@map("quizzes")
+}
+
+model QuizQuestion {
+  id                 String @id @default(uuid()) @db.Uuid
+  quizId             String @map("quiz_id") @db.Uuid
+  orderIndex         Int    @map("order_index")
+  question           String @db.Text
+  options            Json   @default("[]")
+  correctAnswerIndex Int    @map("correct_answer_index")
+  explanation        String @db.Text
+
+  quiz Quiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@index([quizId, orderIndex])
+  @@map("quiz_questions")
+}
+
+model QuizAttempt {
+  id               String   @id @default(uuid()) @db.Uuid
+  quizId           String   @map("quiz_id") @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  score            Int
+  answers          Json     @default("[]")
+  timeTakenSeconds Int      @default(0) @map("time_taken_seconds")
+  completedAt      DateTime @default(now()) @map("completed_at")
+
+  quiz Quiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, completedAt])
+  @@index([quizId])
+  @@map("quiz_attempts")
+}
+
+model ConceptMap {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  subjectId String   @map("subject_id") @db.Uuid
+  lectureId String?  @map("lecture_id") @db.Uuid
+  title     String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject Subject       @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  lecture Lecture?      @relation(fields: [lectureId], references: [id], onDelete: SetNull)
+  nodes   ConceptNode[]
+  edges   ConceptEdge[]
+
+  @@index([userId])
+  @@index([lectureId])
+  @@map("concept_maps")
+}
+
+model ConceptNode {
+  id           String          @id @default(uuid()) @db.Uuid
+  conceptMapId String          @map("concept_map_id") @db.Uuid
+  label        String
+  description  String          @db.Text
+  type         ConceptNodeType @default(concept)
+  x            Float           @default(0)
+  y            Float           @default(0)
+
+  conceptMap    ConceptMap    @relation(fields: [conceptMapId], references: [id], onDelete: Cascade)
+  outgoingEdges ConceptEdge[] @relation("EdgeSource")
+  incomingEdges ConceptEdge[] @relation("EdgeTarget")
+
+  @@index([conceptMapId])
+  @@map("concept_nodes")
+}
+
+model ConceptEdge {
+  id           String  @id @default(uuid()) @db.Uuid
+  conceptMapId String  @map("concept_map_id") @db.Uuid
+  sourceNodeId String  @map("source_node_id") @db.Uuid
+  targetNodeId String  @map("target_node_id") @db.Uuid
+  label        String?
+
+  conceptMap ConceptMap  @relation(fields: [conceptMapId], references: [id], onDelete: Cascade)
+  sourceNode ConceptNode @relation("EdgeSource", fields: [sourceNodeId], references: [id], onDelete: Cascade)
+  targetNode ConceptNode @relation("EdgeTarget", fields: [targetNodeId], references: [id], onDelete: Cascade)
+
+  @@index([conceptMapId])
+  @@map("concept_edges")
+}
+
+model Note {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  subjectId       String?  @map("subject_id") @db.Uuid
+  rawContent      String   @map("raw_content") @db.Text
+  compiledTitle   String?  @map("compiled_title")
+  compiledSummary String?  @map("compiled_summary") @db.Text
+  highlights      Json     @default("[]")
+  terms           Json     @default("[]")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject Subject? @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@map("notes")
+}
+
+// ==========================================
+// AI Chat, Analytics, Notifications & Admin
+// ==========================================
+
+model ChatThread {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  lectureId String?  @map("lecture_id") @db.Uuid
+  title     String   @default("New Study Chat")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lecture  Lecture?      @relation(fields: [lectureId], references: [id], onDelete: SetNull)
+  messages ChatMessage[]
+
+  @@index([userId, updatedAt])
+  @@map("chat_threads")
+}
+
+model ChatMessage {
+  id         String     @id @default(uuid()) @db.Uuid
+  threadId   String     @map("thread_id") @db.Uuid
+  sender     ChatSender
+  text       String     @db.Text
+  citations  Json?
+  tokensUsed Int        @default(0) @map("tokens_used")
+  createdAt  DateTime   @default(now()) @map("created_at")
+
+  thread ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+  @@map("chat_messages")
+}
+
+model StudyActivity {
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  activityDate     DateTime @map("activity_date") @db.Date
+  studyMinutes     Int      @default(0) @map("study_minutes")
+  lecturesUploaded Int      @default(0) @map("lectures_uploaded")
+  questionsAsked   Int      @default(0) @map("questions_asked")
+  quizzesCompleted Int      @default(0) @map("quizzes_completed")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, activityDate])
+  @@map("study_activities")
+}
+
+model RecentActivity {
+  id        String             @id @default(uuid()) @db.Uuid
+  userId    String             @map("user_id") @db.Uuid
+  type      RecentActivityType
+  title     String
+  detail    String
+  status    String?
+  createdAt DateTime           @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("recent_activities")
+}
+
+model SystemNotification {
+  id             String                 @id @default(uuid()) @db.Uuid
+  title          String
+  message        String                 @db.Text
+  type           SystemNotificationType @default(System)
+  targetAudience TargetAudience         @default(All) @map("target_audience")
+  sentById       String?                @map("sent_by") @db.Uuid
+  sentAt         DateTime               @default(now()) @map("sent_at")
+
+  sentBy            User?              @relation("SentSystemNotifications", fields: [sentById], references: [id], onDelete: SetNull)
+  userNotifications UserNotification[]
+
+  @@map("system_notifications")
+}
+
+model UserNotification {
+  id                   String               @id @default(uuid()) @db.Uuid
+  userId               String               @map("user_id") @db.Uuid
+  systemNotificationId String?              @map("system_notification_id") @db.Uuid
+  title                String
+  message              String               @db.Text
+  type                 UserNotificationType @default(info)
+  isRead               Boolean              @default(false) @map("is_read")
+  createdAt            DateTime             @default(now()) @map("created_at")
+
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  systemNotification SystemNotification? @relation(fields: [systemNotificationId], references: [id], onDelete: SetNull)
+
+  @@index([userId, isRead, createdAt])
+  @@map("user_notifications")
+}
+
+model AdminAuditLog {
+  id        String         @id @default(uuid()) @db.Uuid
+  actorId   String?        @map("actor_id") @db.Uuid
+  action    String
+  target    String
+  status    AuditLogStatus @default(Success)
+  metadata  Json?
+  createdAt DateTime       @default(now()) @map("created_at")
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@map("admin_audit_logs")
+}
