@@ -6,7 +6,7 @@
 import React, { useState, useEffect } from "react";
 import { Map, Sparkles, ChevronRight, Compass } from "lucide-react";
 import { ConceptMap } from "../types";
-import { mockServices } from "../lib/mockServices";
+import { apiClient } from "../lib/apiClient";
 
 interface ConceptMapsViewProps {
   onOpenMap: (lectureId: string, tab: string) => void;
@@ -20,7 +20,7 @@ export default function ConceptMapsView({ onOpenMap }: ConceptMapsViewProps) {
     async function loadMaps() {
       setLoading(true);
       try {
-        const res = await mockServices.getConceptMaps();
+        const res = await apiClient.conceptMaps.list();
         setMaps(res);
       } catch (err) {
         console.error(err);

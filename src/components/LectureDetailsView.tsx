@@ -24,7 +24,7 @@ import {
   Video
 } from "lucide-react";
 import { Lecture, Quiz, StudyGuide, ConceptMap, ChatMessage } from "../types";
-import { mockServices } from "../lib/mockServices";
+import { apiClient } from "../lib/apiClient";
 
 interface LectureDetailsViewProps {
   lectureId: string;
@@ -77,15 +77,15 @@ export default function LectureDetailsView({
     async function loadAllAssets() {
       setLoading(true);
       try {
-        const lecData = await mockServices.getLecture(lectureId);
+        const lecData = await apiClient.lectures.get(lectureId);
         if (lecData) {
           setLecture(lecData);
 
           // Concurrent fetch of associated AI items
           const [quizzes, guides, maps] = await Promise.all([
-            mockServices.getQuizzes(),
-            mockServices.getStudyGuides(),
-            mockServices.getConceptMaps()
+            apiClient.quizzes.list(),
+            apiClient.studyGuides.list(),
+            apiClient.conceptMaps.list()
           ]);
 
           const foundQuiz = quizzes.find(q => q.lectureId === lectureId || q.id === lecData.quizId);
@@ -178,7 +178,7 @@ export default function LectureDetailsView({
     setQuizScore(percentage);
 
     // Save score back to mock storage
-    mockServices.submitQuizScore(quiz.id, percentage);
+    apiClient.quizzes.submitAttempt(quiz.id, { score: percentage, answers: userAnswers }).catch(console.error);
   };
 
   // Chat submission with intelligent mock responses based on transcript content

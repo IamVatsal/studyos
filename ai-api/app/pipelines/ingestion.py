@@ -1,0 +1,197 @@
+import asyncio
+import logging
+import os
+import uuid
+from google.genai import types
+from pydantic import BaseModel
+from app.core.config import settings
+from app.core.gemini import embed_text, get_gemini_client
+from app.db.pool import get_db_pool
+from app.schemas.contracts import ProcessLectureRequest, TermDefinition
+
+logger = logging.getLogger(__name__)
+
+
+class TranscriptSegmentOut(BaseModel):
+    speaker: str
+    time: str
+    text: str
+
+
+class ExtractedLecturePayload(BaseModel):
+    summary: str
+    key_topics: list[str]
+    definitions: list[TermDefinition]
+    transcript: list[TranscriptSegmentOut]
+
+
+def chunk_transcript(
+    segments: list[TranscriptSegmentOut],
+    max_chars: int = 1200,
+    overlap_segments: int = 1,
+) -> list[tuple[str, str | None]]:
+    """Groups transcript segments into overlapping chunks with their starting timestamp."""
+    if not segments:
+        return []
+
+    chunks: list[tuple[str, str | None]] = []
+    i = 0
+    n = len(segments)
+
+    while i < n:
+        buf: list[str] = []
+        total_len = 0
+        start_time = segments[i].time
+        j = i
+
+        while j < n:
+            line = f"{segments[j].speaker} ({segments[j].time}): {segments[j].text}"
+            if buf and total_len + len(line) > max_chars:
+                break
+            buf.append(line)
+            total_len += len(line) + 1
+            j += 1
+
+        chunks.append(("\n".join(buf), start_time))
+        if j >= n:
+            break
+        i = max(i + 1, j - overlap_segments)
+
+    return chunks
+
+
+def _extract_lecture_with_gemini(file_url: str, mime_type: str, model: str | None) -> ExtractedLecturePayload:
+    client = get_gemini_client()
+    chosen_model = model or settings.default_model
+
+    instruction = (
+        "Analyze this lecture material (audio, video, PDF, or text) and return structured JSON containing:\n"
+        "1. summary: concise 2-4 sentence academic overview.\n"
+        "2. key_topics: 4-8 core topic tags.\n"
+        "3. definitions: key glossary terms and clear definitions.\n"
+        "4. transcript: ordered segments with speaker, timestamp (MM:SS or page/section label), and text."
+    )
+
+    if mime_type.startswith("text/") and os.path.exists(file_url):
+        with open(file_url, "r", encoding="utf-8", errors="ignore") as f:
+            raw_text = f.read()
+        contents = [instruction, raw_text]
+    else:
+        uploaded = client.files.upload(file=file_url)
+        contents = [uploaded, instruction]
+
+    response = client.models.generate_content(
+        model=chosen_model,
+        contents=contents,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=ExtractedLecturePayload,
+        ),
+    )
+    return ExtractedLecturePayload.model_validate_json(response.text)
+
+
+async def process_lecture_pipeline(req: ProcessLectureRequest) -> None:
+    pool = get_db_pool()
+    try:
+        async with pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE lectures SET status = 'Processing', progress = 25, updated_at = NOW() WHERE id = $1::uuid;",
+                req.lecture_id,
+            )
+
+        extracted = await asyncio.to_thread(
+            _extract_lecture_with_gemini,
+            req.file_url,
+            req.mime_type,
+            req.model,
+        )
+
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute("DELETE FROM lecture_definitions WHERE lecture_id = $1::uuid;", req.lecture_id)
+                await conn.execute("DELETE FROM lecture_transcript_segments WHERE lecture_id = $1::uuid;", req.lecture_id)
+                await conn.execute("DELETE FROM lecture_chunks WHERE lecture_id = $1::uuid;", req.lecture_id)
+
+                if extracted.definitions:
+                    await conn.executemany(
+                        """
+                        INSERT INTO lecture_definitions (id, lecture_id, term, definition)
+                        VALUES ($1::uuid, $2::uuid, $3, $4);
+                        """,
+                        [(str(uuid.uuid4()), req.lecture_id, d.term, d.definition) for d in extracted.definitions],
+                    )
+
+                if extracted.transcript:
+                    await conn.executemany(
+                        """
+                        INSERT INTO lecture_transcript_segments (id, lecture_id, seq_index, speaker, timestamp_label, text)
+                        VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6);
+                        """,
+                        [
+                            (str(uuid.uuid4()), req.lecture_id, idx, seg.speaker, seg.time, seg.text)
+                            for idx, seg in enumerate(extracted.transcript)
+                        ],
+                    )
+
+                await conn.execute(
+                    """
+                    UPDATE lectures
+                    SET summary = $2, key_topics = $3, progress = 65, updated_at = NOW()
+                    WHERE id = $1::uuid;
+                    """,
+                    req.lecture_id,
+                    extracted.summary,
+                    extracted.key_topics,
+                )
+
+        # Chunk transcript & generate pgvector embeddings
+        chunks = chunk_transcript(extracted.transcript)
+        if not chunks and extracted.summary:
+            chunks = [(extracted.summary, "00:00")]
+
+        chunk_rows = []
+        for idx, (chunk_text, start_time) in enumerate(chunks):
+            vec = await asyncio.to_thread(embed_text, chunk_text)
+            chunk_rows.append(
+                (
+                    str(uuid.uuid4()),
+                    req.lecture_id,
+                    req.user_id,
+                    idx,
+                    chunk_text,
+                    start_time,
+                    extracted.key_topics[:5],
+                    vec,
+                )
+            )
+
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                if chunk_rows:
+                    await conn.executemany(
+                        """
+                        INSERT INTO lecture_chunks
+                            (id, lecture_id, user_id, chunk_index, content, start_time, related_concepts, embedding)
+                        VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8::vector);
+                        """,
+                        chunk_rows,
+                    )
+
+                await conn.execute(
+                    "UPDATE lectures SET status = 'Ready', progress = 100, updated_at = NOW() WHERE id = $1::uuid;",
+                    req.lecture_id,
+                )
+
+        logger.info("Lecture %s processed successfully (%d vector chunks).", req.lecture_id, len(chunk_rows))
+
+    except Exception:
+        logger.exception("Failed to process lecture %s", req.lecture_id)
+        try:
+            async with pool.acquire() as conn:
+                await conn.execute(
+                    "UPDATE lectures SET status = 'Failed', updated_at = NOW() WHERE id = $1::uuid;",
+                    req.lecture_id,
+                )
+        except Exception:
+            logger.exception("Failed to mark lecture %s as Failed", req.lecture_id)

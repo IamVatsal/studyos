@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Users, FileText, Cpu, Bell, CreditCard, ShieldCheck, Search,
   Trash2, CheckCircle2, Ban, Send, Activity, Sliders
@@ -6,8 +6,9 @@ import {
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid
 } from 'recharts';
-import { User, SystemNotification } from '../types';
-import { MOCK_USERS, MOCK_ADMIN_LOGS, PLATFORM_GROWTH_DATA } from '../lib/mockData';
+import { AdminLog, User, SystemNotification } from '../types';
+import { PLATFORM_GROWTH_DATA } from '../lib/mockData';
+import { apiClient, type AdminMaterial } from '../lib/apiClient';
 
 interface AdminDashboardViewProps {
   currentUser: User;
@@ -15,7 +16,8 @@ interface AdminDashboardViewProps {
 }
 
 export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({ currentUser, activeTab }) => {
-  const [users, setUsers] = useState<User[]>(MOCK_USERS);
+  const [users, setUsers] = useState<User[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AdminLog[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [aiModel, setAiModel] = useState('gemini-2.5-pro');
   const [maxUploadMB, setMaxUploadMB] = useState(2048);
@@ -25,54 +27,86 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({ currentU
   const [notifTitle, setNotifTitle] = useState('');
   const [notifMessage, setNotifMessage] = useState('');
   const [notifAudience, setNotifAudience] = useState<'All' | 'Free' | 'Pro' | 'Enterprise'>('All');
-  const [sentNotifications, setSentNotifications] = useState<SystemNotification[]>([
-    {
-      id: 'n-1',
-      title: 'Gemini AI Engine Upgraded',
-      message: 'Concept map synthesis and semantic search indexing speeds increased by 40%.',
-      type: 'System',
-      targetAudience: 'All',
-      sentAt: '2026-11-25 10:30 AM',
-    },
-  ]);
+  const [sentNotifications, setSentNotifications] = useState<SystemNotification[]>([]);
 
   // Study Materials Moderation State
-  const [materials, setMaterials] = useState([
-    { id: 'mat-1', title: 'Process Synchronization & Deadlock Prevention', owner: 'Vatsal Patel', subject: 'Operating Systems', size: '142 MB', status: 'AI Ready' },
-    { id: 'mat-2', title: 'SQL Joins, Indexing & Query Tuning', owner: 'Kashish Samanta', subject: 'Database Systems', size: '98 MB', status: 'AI Ready' },
-    { id: 'mat-3', title: 'Neural Networks: Backpropagation Math', owner: 'Prachi Vaishnav', subject: 'Artificial Intelligence', size: '215 MB', status: 'Processing' },
-  ]);
+  const [materials, setMaterials] = useState<AdminMaterial[]>([]);
 
-  const toggleUserStatus = (id: string) => {
-    setUsers((prev) =>
-      prev.map((u) =>
-        u.id === id ? { ...u, status: u.status === 'Active' ? 'Suspended' : 'Active' } : u
-      )
-    );
+  useEffect(() => {
+    Promise.all([
+      apiClient.admin.listUsers(),
+      apiClient.admin.listMaterials(),
+      apiClient.admin.getConfig(),
+      apiClient.admin.listAuditLogs(),
+    ])
+      .then(([userList, matList, cfg, logs]) => {
+        setUsers(userList);
+        setMaterials(matList);
+        setAiModel(cfg.aiModel);
+        setRagEnabled(cfg.ragEnabled);
+        setMaxUploadMB(cfg.maxUploadMB);
+        setAuditLogs(logs);
+      })
+      .catch((err) => console.error('Failed to load admin console data:', err));
+  }, []);
+
+  const toggleUserStatus = async (id: string) => {
+    const target = users.find((u) => u.id === id);
+    if (!target) return;
+    const nextStatus = target.status === 'Active' ? 'Suspended' : 'Active';
+    try {
+      await apiClient.admin.setUserStatus(id, nextStatus);
+      setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, status: nextStatus } : u)));
+    } catch (err) {
+      console.error(err);
+    }
   };
 
-  const changeUserTier = (id: string, tier: 'Free' | 'Pro' | 'Enterprise') => {
-    setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, tier } : u)));
+  const changeUserTier = async (id: string, tier: 'Free' | 'Pro' | 'Enterprise') => {
+    try {
+      await apiClient.admin.setUserTier(id, tier);
+      setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, tier } : u)));
+    } catch (err) {
+      console.error(err);
+    }
   };
 
-  const deleteMaterial = (id: string) => {
-    setMaterials((prev) => prev.filter((m) => m.id !== id));
+  const deleteMaterial = async (id: string) => {
+    try {
+      await apiClient.admin.deleteMaterial(id);
+      setMaterials((prev) => prev.filter((m) => m.id !== id));
+    } catch (err) {
+      console.error(err);
+    }
   };
 
-  const handleBroadcast = (e: React.FormEvent) => {
+  const updateConfig = async (patch: { aiModel?: string; ragEnabled?: boolean; maxUploadMB?: number }) => {
+    if (patch.aiModel !== undefined) setAiModel(patch.aiModel);
+    if (patch.ragEnabled !== undefined) setRagEnabled(patch.ragEnabled);
+    if (patch.maxUploadMB !== undefined) setMaxUploadMB(patch.maxUploadMB);
+    try {
+      await apiClient.admin.updateConfig(patch);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleBroadcast = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!notifTitle.trim() || !notifMessage.trim()) return;
-    const newNotif: SystemNotification = {
-      id: `n-${Date.now()}`,
-      title: notifTitle,
-      message: notifMessage,
-      type: 'System',
-      targetAudience: notifAudience,
-      sentAt: 'Just now',
-    };
-    setSentNotifications([newNotif, ...sentNotifications]);
-    setNotifTitle('');
-    setNotifMessage('');
+    try {
+      const created = await apiClient.admin.broadcastNotification({
+        title: notifTitle,
+        message: notifMessage,
+        type: 'System',
+        targetAudience: notifAudience,
+      });
+      setSentNotifications((prev) => [created, ...prev]);
+      setNotifTitle('');
+      setNotifMessage('');
+    } catch (err) {
+      console.error(err);
+    }
   };
 
   const filteredUsers = users.filter(
@@ -173,7 +207,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({ currentU
                 <Activity className="w-4 h-4 text-zinc-400" />
               </div>
               <div className="space-y-3">
-                {MOCK_ADMIN_LOGS.map((log) => (
+                {auditLogs.map((log) => (
                   <div key={log.id} className="p-3 rounded-xl bg-zinc-900/70 border border-zinc-800/60 text-xs">
                     <div className="flex items-center justify-between font-medium">
                       <span className="text-zinc-200">{log.action}</span>
@@ -336,7 +370,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({ currentU
                   <label className="block text-zinc-400 mb-1">Active LLM Provider</label>
                   <select
                     value={aiModel}
-                    onChange={(e) => setAiModel(e.target.value)}
+                    onChange={(e) => updateConfig({ aiModel: e.target.value })}
                     className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-zinc-200"
                   >
                     <option value="gemini-2.5-pro">Google Gemini 2.5 Pro (Recommended)</option>
@@ -349,7 +383,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({ currentU
                   <input
                     type="checkbox"
                     checked={ragEnabled}
-                    onChange={(e) => setRagEnabled(e.target.checked)}
+                    onChange={(e) => updateConfig({ ragEnabled: e.target.checked })}
                     className="accent-emerald-500 w-4 h-4"
                   />
                 </div>
@@ -361,7 +395,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({ currentU
                     max={5120}
                     step={256}
                     value={maxUploadMB}
-                    onChange={(e) => setMaxUploadMB(Number(e.target.value))}
+                    onChange={(e) => updateConfig({ maxUploadMB: Number(e.target.value) })}
                     className="w-full accent-emerald-500"
                   />
                 </div>

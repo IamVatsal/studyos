@@ -6,7 +6,7 @@
 import React, { useState, useEffect } from "react";
 import { BookOpen, Calendar, Clock, Award, Sparkles, ChevronRight, CheckCircle } from "lucide-react";
 import { StudyGuide } from "../types";
-import { mockServices } from "../lib/mockServices";
+import { apiClient } from "../lib/apiClient";
 
 interface StudyGuidesViewProps {
   onOpenGuide: (lectureId: string, tab: string) => void;
@@ -20,7 +20,7 @@ export default function StudyGuidesView({ onOpenGuide }: StudyGuidesViewProps) {
     async function loadGuides() {
       setLoading(true);
       try {
-        const res = await mockServices.getStudyGuides();
+        const res = await apiClient.studyGuides.list();
         setGuides(res);
       } catch (err) {
         console.error(err);

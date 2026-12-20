@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Sparkles, Mail, Lock, User as UserIcon, ShieldCheck, GraduationCap } from 'lucide-react';
 import { User, UserRole } from '../types';
-import { MOCK_USERS } from '../lib/mockData';
+import { apiClient } from '../lib/apiClient';
 
 interface AuthPagesProps {
   initialView?: 'login' | 'register';
@@ -13,10 +13,11 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView = 'login', onL
   const [isLogin, setIsLogin] = useState(initialView === 'login');
   const [selectedRole, setSelectedRole] = useState<UserRole>('Student');
   const [email, setEmail] = useState('vatsal@university.edu');
-  const [password, setPassword] = useState('••••••••');
+  const [password, setPassword] = useState('student123');
   const [name, setName] = useState('');
   const [tier, setTier] = useState<'Free' | 'Pro' | 'Enterprise'>('Pro');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   const handleRoleSwitch = (role: UserRole) => {
     setSelectedRole(role);
@@ -30,41 +31,32 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView = 'login', onL
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setSubmitting(true);
 
-    if (isLogin) {
-      // Role-based verification
-      const matchedUser = MOCK_USERS.find(
-        (u) => u.email.toLowerCase() === email.toLowerCase() && u.role === selectedRole
-      );
-
-      if (!matchedUser) {
-        setError(`No ${selectedRole} account found with this email. Try the demo credentials above.`);
-        return;
+    try {
+      if (isLogin) {
+        const { user } = await apiClient.auth.login({
+          email,
+          password,
+          role: selectedRole,
+        });
+        onLoginSuccess(user);
+      } else {
+        const { user } = await apiClient.auth.register({
+          name: name || 'New Scholar',
+          email,
+          password,
+          tier,
+        });
+        onLoginSuccess(user);
       }
-
-      if (matchedUser.status === 'Suspended') {
-        setError('This account has been suspended by an Administrator.');
-        return;
-      }
-
-      onLoginSuccess(matchedUser);
-    } else {
-      // Registration defaults to Student role (Admins cannot self-register publicly)
-      const newUser: User = {
-        id: `usr-${Date.now()}`,
-        name: name || 'New Scholar',
-        email,
-        role: 'Student',
-        tier,
-        status: 'Active',
-        joinedDate: new Date().toISOString().split('T')[0],
-        storageUsedGB: 0,
-        lecturesCount: 0,
-      };
-      onLoginSuccess(newUser);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Authentication failed. Check that backend is running.');
+    } finally {
+      setSubmitting(false);
     }
   };
 

@@ -4,7 +4,8 @@
  */
 
 import React, { useState } from "react";
-import { FileText, Sparkles, Plus, Loader2, CheckCircle, ListPlus, BookOpen } from "lucide-react";
+import { FileText, Sparkles, Loader2, CheckCircle, ListPlus, BookOpen } from "lucide-react";
+import { apiClient, type SynthesizedNote } from "../lib/apiClient";
 
 export default function NotesView() {
   const [roughNotes, setRoughNotes] = useState(
@@ -13,31 +14,25 @@ export default function NotesView() {
 - Mutual exclusion cannot be broken because some hardware resources just can't be shared (like writers).`
   );
   const [processing, setProcessing] = useState(false);
-  const [summarizedNote, setSummarizedNote] = useState<any | null>(null);
+  const [error, setError] = useState("");
+  const [summarizedNote, setSummarizedNote] = useState<SynthesizedNote | null>(null);
 
-  const handleSynthesizeNotes = (e: React.FormEvent) => {
+  const handleSynthesizeNotes = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!roughNotes.trim() || processing) return;
 
     setProcessing(true);
+    setError("");
     setSummarizedNote(null);
 
-    // Simulate AI compiling raw notes
-    setTimeout(() => {
+    try {
+      const compiled = await apiClient.notes.synthesize(roughNotes);
+      setSummarizedNote(compiled);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to synthesize notes.");
+    } finally {
       setProcessing(false);
-      setSummarizedNote({
-        title: "AI Compiled: Process Coordination and Deadlocks",
-        summary: "These notes review critical race prevention and deadlock mitigation tactics discussed in class. The primary mitigation covers breaking Coffman's Circular Wait condition.",
-        highlights: [
-          "Circular Wait occurs when processes hold resources in closed dependency loop cycles.",
-          "Global Lock Ordering is the most practical mitigation: threads must request resources in strict ascending numerical IDs.",
-          "Mutual Exclusion represents a physical or logical bottleneck that is often impossible to bypass."
-        ],
-        terms: [
-          { term: "Global Lock Ordering", definition: "A preventative strategy forcing locks to be acquired in an immutable global sequence to prevent cyclic wait graphs." }
-        ]
-      });
-    }, 1000);
+    }
   };
 
   return (

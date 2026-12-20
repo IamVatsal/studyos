@@ -6,7 +6,7 @@
 import React, { useState, useEffect } from "react";
 import { HelpCircle, Calendar, Sparkles, ChevronRight, Award, Trophy } from "lucide-react";
 import { Quiz } from "../types";
-import { mockServices } from "../lib/mockServices";
+import { apiClient } from "../lib/apiClient";
 
 interface QuizzesViewProps {
   onOpenQuiz: (lectureId: string, tab: string) => void;
@@ -20,7 +20,7 @@ export default function QuizzesView({ onOpenQuiz }: QuizzesViewProps) {
     async function loadQuizzes() {
       setLoading(true);
       try {
-        const res = await mockServices.getQuizzes();
+        const res = await apiClient.quizzes.list();
         setQuizzes(res);
       } catch (err) {
         console.error(err);

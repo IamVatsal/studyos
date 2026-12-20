@@ -17,7 +17,7 @@ import {
   Area
 } from "recharts";
 import { Clock, BookOpen, MessageSquare, Award, Sparkles, HelpCircle } from "lucide-react";
-import { mockServices } from "../lib/mockServices";
+import { apiClient } from "../lib/apiClient";
 import { StudyActivity, RecentActivity } from "../types";
 
 export default function AnalyticsView() {
@@ -30,7 +30,7 @@ export default function AnalyticsView() {
     async function loadData() {
       setLoading(true);
       try {
-        const data = await mockServices.getAnalyticsData();
+        const data = await apiClient.analytics.overview();
         setActivities(data.activities);
         setRecent(data.recent);
         setStats(data.stats);

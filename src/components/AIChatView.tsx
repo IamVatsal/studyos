@@ -18,24 +18,44 @@ import {
   Database
 } from "lucide-react";
 import { ChatMessage } from "../types";
-import { mockServices } from "../lib/mockServices";
-import { store } from "../lib/mockData";
+import { apiClient, type ChatThread } from "../lib/apiClient";
 
 export default function AIChatView() {
+  const [threads, setThreads] = useState<ChatThread[]>([]);
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [isThinking, setIsThinking] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
-  // Load chat history from mock storage
+  // Load or initialize chat threads from backend
   useEffect(() => {
-    setMessages(store.getChatHistory());
-
-    const unsubscribe = store.subscribe(() => {
-      setMessages(store.getChatHistory());
-    });
-    return unsubscribe;
+    async function initThreads() {
+      try {
+        const list = await apiClient.chat.listThreads();
+        if (list.length > 0) {
+          setThreads(list);
+          setActiveThreadId(list[0].id);
+        } else {
+          const created = await apiClient.chat.createThread({ title: "General Study Chat" });
+          setThreads([created]);
+          setActiveThreadId(created.id);
+        }
+      } catch (err) {
+        console.error("Failed to load chat threads:", err);
+      }
+    }
+    initThreads();
   }, []);
+
+  // Load messages when active thread changes
+  useEffect(() => {
+    if (!activeThreadId) return;
+    apiClient.chat
+      .getMessages(activeThreadId)
+      .then(setMessages)
+      .catch((err) => console.error("Failed to load messages:", err));
+  }, [activeThreadId]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -48,11 +68,19 @@ export default function AIChatView() {
     const text = input;
     setInput("");
 
-    // optimistic update to user UI
+    let threadId = activeThreadId;
+    if (!threadId) {
+      const created = await apiClient.chat.createThread({ title: text.slice(0, 48) });
+      setThreads((prev) => [created, ...prev]);
+      setActiveThreadId(created.id);
+      threadId = created.id;
+    }
+
+    const optimisticId = `m-opt-user-${Date.now()}`;
     setMessages((prev) => [
       ...prev,
       {
-        id: `m-opt-user-${Date.now()}`,
+        id: optimisticId,
         sender: "user",
         text,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -62,22 +90,40 @@ export default function AIChatView() {
     setIsThinking(true);
 
     try {
-      // Call mock AI service with latency
-      await mockServices.sendChatMessage(text);
+      const { userMsg, aiMsg } = await apiClient.chat.sendMessage(threadId, text);
+      setMessages((prev) => [
+        ...prev.filter((m) => m.id !== optimisticId),
+        userMsg,
+        aiMsg,
+      ]);
     } catch (err) {
       console.error(err);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `m-err-${Date.now()}`,
+          sender: "ai",
+          text: "Could not reach the StudyOS AI Tutor right now. Make sure both backend/ and ai-api/ are running.",
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        }
+      ]);
     } finally {
       setIsThinking(false);
     }
   };
 
-  const handleClearChatHistory = () => {
-    store.resetAll(); // Normally resets everything, but let's just clear chat history
-    const storeObj = (store as any).data;
-    storeObj.chatHistory = [
-      { id: "m-1", sender: "ai", text: "Hello! I am your StudyOS learning companion. Let's start a fresh discussion. Ask me any question!", timestamp: "Just now" }
-    ];
-    store.saveToLocalStorage();
+  const handleClearChatHistory = async () => {
+    try {
+      if (activeThreadId) {
+        await apiClient.chat.deleteThread(activeThreadId);
+      }
+      const fresh = await apiClient.chat.createThread({ title: "New Study Chat" });
+      setThreads((prev) => [fresh, ...prev.filter((t) => t.id !== activeThreadId)]);
+      setActiveThreadId(fresh.id);
+      setMessages([]);
+    } catch (err) {
+      console.error("Failed to reset thread:", err);
+    }
   };
 
   const starterSuggestions = [

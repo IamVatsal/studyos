@@ -6,7 +6,7 @@
 import React, { useState, useEffect } from "react";
 import { Search, Sparkles, BookOpen, Clock, Award, ChevronRight, CornerDownRight, ArrowRight } from "lucide-react";
 import { SearchResult } from "../types";
-import { mockServices } from "../lib/mockServices";
+import { apiClient } from "../lib/apiClient";
 
 interface SemanticSearchViewProps {
   onSelectLecture: (id: string) => void;
@@ -20,7 +20,7 @@ export default function SemanticSearchView({ onSelectLecture }: SemanticSearchVi
   const handleSearch = async (val: string) => {
     setSearching(true);
     try {
-      const searchRes = await mockServices.searchConcept(val);
+      const searchRes = await apiClient.search.semantic(val);
       setResults(searchRes);
     } catch (err) {
       console.error(err);

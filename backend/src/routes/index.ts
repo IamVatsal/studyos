@@ -1,7 +1,19 @@
 import { Router } from 'express';
 import { UserRole } from '@prisma/client';
-import { authRouter } from '../modules/auth/auth.routes.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
+import { authRouter } from '../modules/auth/auth.routes.js';
+import { usersRouter } from '../modules/users/users.routes.js';
+import { subjectsRouter } from '../modules/subjects/subjects.routes.js';
+import { lecturesRouter } from '../modules/lectures/lectures.routes.js';
+import { notesRouter } from '../modules/notes/notes.routes.js';
+import { studyGuidesRouter } from '../modules/study-guides/study-guides.routes.js';
+import { quizzesRouter } from '../modules/quizzes/quizzes.routes.js';
+import { conceptMapsRouter } from '../modules/concept-maps/concept-maps.routes.js';
+import { chatRouter } from '../modules/chat/chat.routes.js';
+import { searchRouter } from '../modules/search/search.routes.js';
+import { analyticsRouter } from '../modules/analytics/analytics.routes.js';
+import { notificationsRouter } from '../modules/notifications/notifications.routes.js';
+import { adminRouter } from '../modules/admin/admin.routes.js';
 
 export const apiRouter = Router();
 
@@ -10,21 +22,15 @@ apiRouter.get('/health', (_req, res) => {
 });
 
 apiRouter.use('/auth', authRouter);
-
-// Placeholder module mount points ready for Phase 2 implementation
-const notImplemented = (moduleName: string) => (_req: unknown, res: { status: (code: number) => { json: (body: unknown) => void } }) => {
-  res.status(501).json({ error: `${moduleName} endpoints not implemented yet` });
-};
-
-apiRouter.use('/users', requireAuth, notImplemented('users'));
-apiRouter.use('/subjects', requireAuth, notImplemented('subjects'));
-apiRouter.use('/lectures', requireAuth, notImplemented('lectures'));
-apiRouter.use('/notes', requireAuth, notImplemented('notes'));
-apiRouter.use('/study-guides', requireAuth, notImplemented('study-guides'));
-apiRouter.use('/quizzes', requireAuth, notImplemented('quizzes'));
-apiRouter.use('/concept-maps', requireAuth, notImplemented('concept-maps'));
-apiRouter.use('/chat', requireAuth, notImplemented('chat'));
-apiRouter.use('/search', requireAuth, notImplemented('search'));
-apiRouter.use('/analytics', requireAuth, notImplemented('analytics'));
-apiRouter.use('/notifications', requireAuth, notImplemented('notifications'));
-apiRouter.use('/admin', requireAuth, requireRole(UserRole.Admin), notImplemented('admin'));
+apiRouter.use('/users', requireAuth, usersRouter);
+apiRouter.use('/subjects', requireAuth, subjectsRouter);
+apiRouter.use('/lectures', requireAuth, lecturesRouter);
+apiRouter.use('/notes', requireAuth, notesRouter);
+apiRouter.use('/study-guides', requireAuth, studyGuidesRouter);
+apiRouter.use('/quizzes', requireAuth, quizzesRouter);
+apiRouter.use('/concept-maps', requireAuth, conceptMapsRouter);
+apiRouter.use('/chat', requireAuth, chatRouter);
+apiRouter.use('/search', requireAuth, searchRouter);
+apiRouter.use('/analytics', requireAuth, analyticsRouter);
+apiRouter.use('/notifications', requireAuth, notificationsRouter);
+apiRouter.use('/admin', requireAuth, requireRole(UserRole.Admin), adminRouter);

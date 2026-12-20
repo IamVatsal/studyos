@@ -3,13 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Settings, User, Sliders, Bell, Sparkles, HardDrive, AlertTriangle, RefreshCw } from "lucide-react";
-import { store } from "../lib/mockData";
+import { apiClient } from "../lib/apiClient";
 
 interface SettingsViewProps {
   userProfile: any;
-  onUpdateProfile: (p: any) => void;
+  onUpdateProfile: (p: any) => Promise<void> | void;
   onResetDatabase: () => void;
 }
 
@@ -20,21 +20,42 @@ export default function SettingsView({ userProfile, onUpdateProfile, onResetData
 
   const [emailNotif, setEmailNotif] = useState(true);
   const [weeklyReport, setWeeklyReport] = useState(true);
-  const [aiCreativity, setAiCreativity] = useState("concise");
+  const [aiCreativity, setAiCreativity] = useState<"concise" | "elaborate" | "interactive">("concise");
 
   const [saving, setSaving] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  useEffect(() => {
+    apiClient.users
+      .getProfile()
+      .then((profile) => {
+        if (profile.settings) {
+          setEmailNotif(profile.settings.emailNotifications);
+          setWeeklyReport(profile.settings.weeklyReport);
+          setAiCreativity(profile.settings.aiCreativity);
+        }
+      })
+      .catch(console.error);
+  }, []);
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setSuccessMsg("");
 
-    setTimeout(() => {
-      onUpdateProfile({ name, email, plan });
-      setSaving(false);
+    try {
+      await onUpdateProfile({ name, email, plan });
+      await apiClient.users.updateSettings({
+        emailNotifications: emailNotif,
+        weeklyReport,
+        aiCreativity,
+      });
       setSuccessMsg("Settings updated successfully!");
-    }, 700);
+    } catch (err) {
+      setSuccessMsg(err instanceof Error ? err.message : "Failed to update settings.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -127,7 +148,11 @@ export default function SettingsView({ userProfile, onUpdateProfile, onResetData
               <button
                 key={pref.id}
                 type="button"
-                onClick={() => setAiCreativity(pref.id)}
+                onClick={() => {
+                  const next = pref.id as "concise" | "elaborate" | "interactive";
+                  setAiCreativity(next);
+                  apiClient.users.updateSettings({ aiCreativity: next }).catch(console.error);
+                }}
                 className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
                   aiCreativity === pref.id
                     ? "bg-indigo-500/10 border-indigo-500/40 text-indigo-400"
