@@ -51,6 +51,12 @@ export default function NotesView() {
             Write down rough notes, paste slides verbatim, or record scribbled annotations. Click 'Synthesize' to let StudyOS rewrite them into structured cards.
           </span>
 
+          {error && (
+            <div className="p-3 rounded-xl bg-red-950/30 border border-red-500/30 text-red-300 text-xs">
+              {error}
+            </div>
+          )}
+
           <textarea
             value={roughNotes}
             onChange={(e) => setRoughNotes(e.target.value)}

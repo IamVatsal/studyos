@@ -5,10 +5,10 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: studyos
-      POSTGRES_PASSWORD: studyos_dev_password
+      POSTGRES_PASSWORD: 123
       POSTGRES_DB: studyos
     ports:
-      - "5432:5432"
+      - "5439:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:

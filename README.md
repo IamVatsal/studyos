@@ -1,20 +1,185 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# StudyOS — AI-Powered Learning Intelligence Platform
 
-# Run and deploy your AI Studio app
+StudyOS is a full-stack academic workspace that converts uploaded lectures (audio, video, PDFs, and text notes) into searchable transcripts, structured study guides, timed MCQ quizzes, draggable concept maps, and a RAG-grounded AI tutor—backed by role-based access control (`Student` and `Admin`).
 
-This contains everything you need to run your app locally.
+---
 
-View your app in AI Studio: https://ai.studio/apps/5934aac9-06a7-4cfc-8c4b-c77f127208b8
+## Architecture
 
-## Run Locally
+```text
+StudyOS/
+├── Frontend/             # React 19 + TypeScript + Vite + Tailwind CSS (port 3000)
+│   └── src/
+│       ├── components/   # Student views & Role-Based Admin Console
+│       ├── lib/          # apiClient.ts (JWT Bearer client)
+│       └── types.ts      # Shared domain interfaces
+├── backend/              # Node.js + Express + TypeScript + Prisma ORM (port 4000)
+│   ├── prisma/           # schema.prisma (22 models + pgvector) & seed.ts
+│   └── src/
+│       ├── clients/      # Typed internal client -> ai-api/
+│       ├── middleware/   # JWT auth & requireRole('Admin') RBAC
+│       └── modules/      # auth, users, subjects, lectures, notes, study-guides,
+│                         # quizzes, concept-maps, chat, search, analytics, notifications, admin
+├── ai-api/               # Python + FastAPI + google-genai + asyncpg/pgvector (port 8000)
+│   └── app/
+│       ├── core/         # Settings, X-Internal-Service-Key guard, Gemini helpers
+│       ├── db/           # asyncpg pool + pgvector codec & HNSW index setup
+│       ├── pipelines/    # Lecture ingestion/embedding & semantic search/RAG retrieval
+│       ├── routers/      # /ai/* endpoints
+│       └── schemas/      # Pydantic contracts aligned with Frontend/src/types.ts
+├── docker-compose.yml    # PostgreSQL 16 (pgvector) on :5439 + Redis 7 on :6379
+└── check_db.py           # PostgreSQL connectivity, IPv4/IPv6, and pgvector diagnostic script
+```
 
-**Prerequisites:**  Node.js
+**Request flow:** `Frontend (:3000)` → `backend (:4000, JWT + RBAC)` → `PostgreSQL/pgvector (:5439)` & `ai-api (:8000, X-Internal-Service-Key)` → `Google Gemini API`.
 
+---
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+## Features
+
+### Student Workspace
+- **Lecture Library & Ingestion**: Upload `.mp3`, `.mp4`, `.wav`, `.m4a`, `.pdf`, `.txt`, or `.md` files; `ai-api` extracts transcripts, summaries, key topics, and glossary definitions, then chunks and embeds them into `pgvector` (`text-embedding-004`, 768 dims).
+- **AI Note Synthesizer**: Compiles rough class notes into structured summaries, bullet highlights, and glossary cards.
+- **Study Guides, Quizzes & Concept Maps**: Generate multi-chapter study guides (with viva questions & common mistakes), timed MCQ quizzes with score tracking, and interactive SVG concept maps with persisted drag-and-drop node positions and inline edits.
+- **RAG AI Tutor**: Global and lecture-scoped chat threads grounded in `lecture_chunks` with configurable tutor style (`concise`, `elaborate`, `interactive`).
+- **Semantic Search & Analytics**: Cosine-similarity search across uploaded lectures plus daily study activity charts and recent activity logs.
+
+### Admin Console (`Role: Admin`)
+- Manage student accounts (search, suspend/activate, change subscription tier).
+- Moderate and delete uploaded study materials (automatically reclaims user storage quota).
+- Configure platform-wide AI parameters (`aiModel`, `ragEnabled`, `maxUploadMB`).
+- Broadcast targeted system notifications (`All`, `Free`, `Pro`, `Enterprise`) and inspect system audit logs.
+
+---
+
+## Prerequisites
+
+- **Node.js** 20+
+- **Python** 3.11+
+- **Docker Desktop** (for PostgreSQL + `pgvector` and Redis)
+- A **Google Gemini API Key**
+
+---
+
+## Environment Setup
+
+### 1. `backend/.env`
+
+```env
+PORT=4000
+DATABASE_URL="postgresql://studyos:123@localhost:5439/studyos?schema=public"
+REDIS_URL="redis://localhost:6379"
+JWT_SECRET="replace-with-a-strong-random-secret"
+JWT_EXPIRES_IN="7d"
+CORS_ORIGIN="http://localhost:3000"
+AI_API_URL="http://localhost:8000"
+INTERNAL_SERVICE_KEY="studyos-internal-dev-key"
+```
+
+### 2. `ai-api/.env`
+
+```env
+GEMINI_API_KEY="your-real-gemini-api-key"
+DATABASE_URL="postgresql://studyos:123@localhost:5439/studyos"
+INTERNAL_SERVICE_KEY="studyos-internal-dev-key"
+DEFAULT_MODEL="gemini-2.5-pro"
+EMBEDDING_MODEL="text-embedding-004"
+```
+
+*(Keep `INTERNAL_SERVICE_KEY` identical in `backend/.env` and `ai-api/.env`.)*
+
+### 3. `Frontend/.env` *(optional)*
+
+Defaults to `http://localhost:4000/api`. Override only if your backend runs elsewhere:
+
+```env
+VITE_API_URL="http://localhost:4000/api"
+```
+
+---
+
+## Quick Start
+
+### Step 1 — Start PostgreSQL (`pgvector`) & Redis
+
+```bash
+docker compose up -d
+python check_db.py
+```
+
+`check_db.py` verifies TCP connectivity, credentials, Docker Linux Postgres vs. local Postgres, and `pgvector` availability.
+
+### Step 2 — Run Core Backend (`http://localhost:4000`)
+
+```bash
+cd backend
+npm install
+npm run prisma:generate
+npm run prisma:migrate -- --name init
+npm run prisma:seed
+npm run dev
+```
+
+### Step 3 — Run AI Microservice (`http://localhost:8000`)
+
+```bash
+cd ai-api
+python -m venv .venv
+# Windows:
+.venv\Scripts\activate
+# macOS/Linux:
+# source .venv/bin/activate
+
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
+
+Interactive OpenAPI docs are available at `http://localhost:8000/docs`.
+
+### Step 4 — Run Frontend (`http://localhost:3000`)
+
+```bash
+cd Frontend
+npm install
+npm run dev
+```
+
+Open **`http://localhost:3000`** in your browser.
+
+---
+
+## Seeded Demo Accounts
+
+| Role | Email | Password |
+| :--- | :--- | :--- |
+| **Student** | `vatsal@university.edu` | `student123` |
+| **Admin** | `admin@studyos.edu` | `admin123` |
+
+*(Public registration via `/api/auth/register` is locked to the `Student` role.)*
+
+---
+
+## API Overview
+
+### Core Backend (`backend/`, `/api/*`)
+- **Auth**: `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`
+- **Users**: `GET /api/users/me`, `PATCH /api/users/me`, `PATCH /api/users/me/settings`
+- **Academic**: `/api/subjects`, `/api/lectures` (`POST /upload`, `GET /:id/status`), `/api/notes/synthesize`, `/api/study-guides`, `/api/quizzes` (`POST /:id/attempts`), `/api/concept-maps` (`PATCH /:id/nodes/:nodeId`)
+- **AI & Insights**: `/api/chat/threads`, `POST /api/search/semantic`, `GET /api/analytics/overview`, `/api/notifications`
+- **Admin** *(Admin JWT required)*: `/api/admin/overview`, `/api/admin/users`, `/api/admin/materials`, `/api/admin/config`, `/api/admin/notifications/broadcast`, `/api/admin/audit-logs`
+
+### AI Microservice (`ai-api/`, `/ai/*`, requires `X-Internal-Service-Key`)
+- `POST /ai/lectures/process` — Async extraction, chunking, and `pgvector` embedding (`202 Accepted`)
+- `POST /ai/notes/synthesize` — Structured summary, highlights, and glossary
+- `POST /ai/generate/study-guide` | `/quiz` | `/concept-map` — Structured Gemini JSON generation
+- `POST /ai/search/semantic` — `pgvector` cosine similarity search
+- `POST /ai/chat/respond` — RAG-grounded tutor reply with citations
+
+---
+
+## Troubleshooting
+
+- **Prisma `P1000` authentication error**: PostgreSQL only applies `POSTGRES_PASSWORD` on first volume creation. After changing the password in `docker-compose.yml`, reset the volume with `docker compose down -v && docker compose up -d`.
+- **Port conflict on Windows (`5432` / `5433`)**: `docker-compose.yml` uses host port **`5439`** to avoid colliding with local Windows PostgreSQL services. Run `python check_db.py` to confirm you are connecting to the Docker container.
+- **CORS blocked in browser**: Access the frontend at `http://localhost:3000` matching `CORS_ORIGIN` in `backend/.env`.
+- **AI endpoints return 500**: Confirm `ai-api` is running on port `8000` and `GEMINI_API_KEY` in `ai-api/.env` is set to a valid key.

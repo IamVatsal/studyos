@@ -140,24 +140,48 @@ export default function AIChatView() {
         <div className="space-y-4">
           <div className="flex justify-between items-center pb-2 border-b border-[#27272a]">
             <span className="text-xs font-bold text-[#fafafa] uppercase tracking-widest font-mono">Chat History</span>
-            <button
-              onClick={handleClearChatHistory}
-              className="p-1 text-[#71717a] hover:text-red-400 rounded transition-colors cursor-pointer"
-              title="Clear Thread"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={async () => {
+                  try {
+                    const created = await apiClient.chat.createThread({ title: `Study Chat ${threads.length + 1}` });
+                    setThreads((prev) => [created, ...prev]);
+                    setActiveThreadId(created.id);
+                    setMessages([]);
+                  } catch (err) {
+                    console.error(err);
+                  }
+                }}
+                className="p-1 text-[#71717a] hover:text-indigo-400 rounded transition-colors cursor-pointer"
+                title="New Thread"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={handleClearChatHistory}
+                className="p-1 text-[#71717a] hover:text-red-400 rounded transition-colors cursor-pointer"
+                title="Clear Thread"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           <div className="space-y-2 overflow-y-auto max-h-[400px] pr-1">
-            <button className="w-full text-left p-3.5 rounded-xl bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 text-xs font-bold flex items-center justify-between font-mono">
-              <span className="truncate">Process Synchronization & Threads</span>
-              <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-            </button>
-            <button className="w-full text-left p-3.5 rounded-xl bg-transparent border border-transparent text-[#71717a] hover:text-[#a1a1aa] text-xs font-semibold flex items-center justify-between font-mono">
-              <span className="truncate">Relational SQL Index Tuning</span>
-              <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-            </button>
+            {threads.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => setActiveThreadId(t.id)}
+                className={`w-full text-left p-3.5 rounded-xl text-xs font-bold flex items-center justify-between font-mono cursor-pointer transition-colors ${
+                  t.id === activeThreadId
+                    ? "bg-indigo-500/10 border border-indigo-500/30 text-indigo-400"
+                    : "bg-transparent border border-transparent text-[#71717a] hover:text-[#a1a1aa]"
+                }`}
+              >
+                <span className="truncate">{t.title}</span>
+                <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+              </button>
+            ))}
           </div>
         </div>
 

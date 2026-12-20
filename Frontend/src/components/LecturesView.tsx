@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Video,
   Search,
@@ -26,7 +26,7 @@ import { Lecture, Subject } from "../types";
 interface LecturesViewProps {
   lectures: Lecture[];
   subjects: Subject[];
-  onUploadLecture: (title: string, subjectId: string, duration: string, professor: string) => Promise<any>;
+  onUploadLecture: (title: string, subjectId: string, duration: string, professor: string, file?: File | null) => Promise<any>;
   onSelectLecture: (id: string) => void;
 }
 
@@ -47,64 +47,72 @@ export default function LecturesView({
   const [uploadSubject, setUploadSubject] = useState(subjects[0]?.id || "");
   const [uploadProfessor, setUploadProfessor] = useState("");
   const [uploadDuration, setUploadDuration] = useState("");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploadingProgress, setUploadingProgress] = useState<number | null>(null);
   const [uploadError, setUploadError] = useState("");
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Sync default subject once subjects load from backend
+  useEffect(() => {
+    if (subjects.length > 0 && !subjects.some((s) => s.id === uploadSubject)) {
+      setUploadSubject(subjects[0].id);
+    }
+  }, [subjects, uploadSubject]);
 
   const handleStartUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     setUploadError("");
 
-    if (!uploadTitle) {
+    if (!uploadTitle.trim()) {
       setUploadError("Please enter a lecture title.");
       return;
     }
 
-    // Simulate progressive network upload first
-    setUploadingProgress(0);
-    const interval = setInterval(() => {
-      setUploadingProgress((prev) => {
-        if (prev === null) return 0;
-        if (prev >= 100) {
-          clearInterval(interval);
-          return 100;
-        }
-        return prev + 25; // upload increments
-      });
-    }, 300);
+    const targetSubjectId = uploadSubject || subjects[0]?.id;
+    if (!targetSubjectId) {
+      setUploadError("No subject available. Run prisma:seed or create a subject first.");
+      return;
+    }
 
-    // After upload finishes, call the store mutator and reset
-    setTimeout(async () => {
-      try {
-        const generatedDuration = uploadDuration || `${Math.floor(Math.random() * 30) + 30}:${Math.floor(Math.random() * 60).toString().padStart(2, "0")}`;
-        const generatedProfessor = uploadProfessor || "Prof. Guest AI";
+    setUploadingProgress(25);
+    try {
+      const generatedDuration = uploadDuration || "40:00";
+      const generatedProfessor = uploadProfessor.trim() || "Guest Lecturer";
 
-        await onUploadLecture(uploadTitle, uploadSubject, generatedDuration, generatedProfessor);
+      await onUploadLecture(
+        uploadTitle.trim(),
+        targetSubjectId,
+        generatedDuration,
+        generatedProfessor,
+        selectedFile
+      );
 
-        // Reset
-        setUploadingProgress(null);
-        setUploadTitle("");
-        setUploadProfessor("");
-        setUploadDuration("");
-        setShowUploadModal(false);
-      } catch (err: any) {
-        setUploadError("Error saving file. Please try again.");
-        setUploadingProgress(null);
-      }
-    }, 1500);
+      setUploadingProgress(100);
+      setUploadTitle("");
+      setUploadProfessor("");
+      setUploadDuration("");
+      setSelectedFile(null);
+      setUploadingProgress(null);
+      setShowUploadModal(false);
+    } catch (err: any) {
+      setUploadError(err instanceof Error ? err.message : "Error saving file. Please try again.");
+      setUploadingProgress(null);
+    }
   };
 
-  // Pre-configured templates to help users quickly upload cool subjects
+  // Pre-configured templates mapped to real loaded subject UUIDs
   const uploadTemplates = [
-    { title: "Virtual Memory & Paging Mechanics", prof: "Dr. Aris Thorne", dur: "50:15", subId: "sub-1" },
-    { title: "Relational Database Indexing with B-Trees", prof: "Prof. Sarah Jenkins", dur: "45:30", subId: "sub-2" },
-    { title: "Deep Learning Backpropagation & Math", prof: "Dr. Alan Turing", dur: "55:00", subId: "sub-3" }
+    { title: "Virtual Memory & Paging Mechanics", prof: "Dr. Aris Thorne", dur: "50:15", subIdx: 0 },
+    { title: "Relational Database Indexing with B-Trees", prof: "Prof. Sarah Jenkins", dur: "45:30", subIdx: 1 },
+    { title: "Deep Learning Backpropagation & Math", prof: "Dr. Alan Turing", dur: "55:00", subIdx: 2 }
   ];
 
-  const applyTemplate = (tpl: any) => {
+  const applyTemplate = (tpl: { title: string; prof: string; dur: string; subIdx: number }) => {
     setUploadTitle(tpl.title);
     setUploadProfessor(tpl.prof);
     setUploadDuration(tpl.dur);
-    setUploadSubject(tpl.subId);
+    const matchedSubject = subjects[tpl.subIdx] || subjects[0];
+    if (matchedSubject) setUploadSubject(matchedSubject.id);
   };
 
   // Filter lectures
@@ -461,11 +469,49 @@ export default function LecturesView({
                   </div>
                 </div>
 
-                {/* Simulated Drag Area */}
-                <div className="border border-dashed border-[#27272a] rounded-xl p-6 text-center bg-[#27272a]/10 hover:bg-[#27272a]/20 hover:border-[#3f3f46] transition-colors cursor-pointer">
-                  <Upload className="w-6 h-6 text-[#71717a] mx-auto mb-2" />
-                  <span className="text-xs font-semibold text-[#a1a1aa] block">Drag and drop audio lecture or notes PDF</span>
-                  <span className="text-[10px] text-[#71717a] mt-0.5 block font-mono">Accepts .mp3, .mp4, .pdf. Maximum 2GB.</span>
+                {/* Real File Picker & Drag-and-Drop Area */}
+                <div
+                  onClick={() => fileInputRef.current?.click()}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const dropped = e.dataTransfer.files?.[0];
+                    if (dropped) {
+                      setSelectedFile(dropped);
+                      if (!uploadTitle.trim()) {
+                        setUploadTitle(dropped.name.replace(/\.[^.]+$/, ""));
+                      }
+                    }
+                  }}
+                  className="border border-dashed border-[#27272a] rounded-xl p-6 text-center bg-[#27272a]/10 hover:bg-[#27272a]/20 hover:border-indigo-500/50 transition-colors cursor-pointer"
+                >
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".mp3,.mp4,.wav,.m4a,.pdf,.txt,.md"
+                    className="hidden"
+                    onChange={(e) => {
+                      const picked = e.target.files?.[0] || null;
+                      setSelectedFile(picked);
+                      if (picked && !uploadTitle.trim()) {
+                        setUploadTitle(picked.name.replace(/\.[^.]+$/, ""));
+                      }
+                    }}
+                  />
+                  <Upload className="w-6 h-6 text-indigo-400 mx-auto mb-2" />
+                  {selectedFile ? (
+                    <>
+                      <span className="text-xs font-bold text-emerald-400 block">{selectedFile.name}</span>
+                      <span className="text-[10px] text-[#a1a1aa] mt-0.5 block font-mono">
+                        {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB — Click to change file
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-xs font-semibold text-[#a1a1aa] block">Click or drag & drop audio, video, PDF, or text notes</span>
+                      <span className="text-[10px] text-[#71717a] mt-0.5 block font-mono">Accepts .mp3, .mp4, .wav, .pdf, .txt, .md (optional)</span>
+                    </>
+                  )}
                 </div>
 
                 <div className="flex justify-end gap-3 pt-2">

@@ -65,8 +65,9 @@ export default function LectureDetailsView({
   const canvasRef = useRef<SVGSVGElement | null>(null);
 
   // Lecture AI Chat specific states
+  const [lectureThreadId, setLectureThreadId] = useState<string | null>(null);
   const [lectureChat, setLectureChat] = useState<ChatMessage[]>([
-    { id: "lc-1", sender: "ai", text: "Hello! I'm your AI tutor. I have completely transcribed this lecture and prepared study guides. Feel free to ask me to explain any definitions, provide code samples, or review exam topics!", timestamp: "Just now" }
+    { id: "lc-1", sender: "ai", text: "Hello! I'm your AI tutor. Ask me anything about this lecture, its definitions, or exam topics!", timestamp: "Just now" }
   ]);
   const [chatInput, setChatInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
@@ -181,7 +182,7 @@ export default function LectureDetailsView({
     apiClient.quizzes.submitAttempt(quiz.id, { score: percentage, answers: userAnswers }).catch(console.error);
   };
 
-  // Chat submission with intelligent mock responses based on transcript content
+  // Lecture-scoped RAG chat wired to backend /api/chat/threads
   const handleSendLectureChat = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatInput.trim() || isTyping) return;
@@ -189,53 +190,44 @@ export default function LectureDetailsView({
     const query = chatInput;
     setChatInput("");
 
-    // Add user message
+    const optimisticId = `lc-user-${Date.now()}`;
     setLectureChat(prev => [...prev, {
-      id: `lc-user-${Date.now()}`,
+      id: optimisticId,
       sender: "user",
       text: query,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     }]);
 
     setIsTyping(true);
-    await new Promise(resolve => setTimeout(resolve, 1000));
-    setIsTyping(false);
-
-    // Brainstorm high-fidelity replies relative to this lecture topic
-    let answerText = "Let me search the lecture transcript for you. Based on the notes, this is a core topic. Could you clarify if you are preparing for a specific exam question or if you need a step-by-step code demonstration?";
-
-    const lower = query.toLowerCase();
-    if (lecture?.subjectId === "sub-1") {
-      // Operating Systems chat responses
-      if (lower.includes("deadlock") || lower.includes("definition") || lower.includes("what is")) {
-        answerText = `According to **Chapter 2** of our generated Study Guide for this lecture:
-A **Deadlock** is a state where a set of processes are permanently blocked because each holds a lock and waits for a resource held by another process in a circular loop.
-
-To prevent this state, we break one of Edward Coffman's 4 conditions. For example, by ordering resource lock requests globally (e.g. acquire mutex #1 before mutex #2).`;
-      } else if (lower.includes("semaphore") || lower.includes("mutex")) {
-        answerText = `In Dr. Thorne's synchronizations slides:
-- **Mutex**: Binary lock ($0$ or $1$) used purely for mutual exclusion. It possesses **ownership** (only the thread that locked the mutex can unlock it).
-- **Semaphore**: An integer counter. Uses atomic routines \`wait()\` (decrement) and \`signal()\` (increment) for complex signaling, without ownership bounds.`;
-      } else if (lower.includes("banker") || lower.includes("avoidance")) {
-        answerText = `The **Banker's Algorithm** is a deadlock avoidance algorithm. 
-- **Mechanism**: The system tests for safety by simulating the allocation of predetermined maximum possible amounts of all resources, determining if a 'safe state' sequence exists.
-- **Limitation**: It is rarely used in real commercial OS because processes must declare their maximum resource needs in advance, which is highly impractical.`;
+    try {
+      let threadId = lectureThreadId;
+      if (!threadId) {
+        const existing = await apiClient.chat.listThreads(lectureId);
+        if (existing.length > 0) {
+          threadId = existing[0].id;
+        } else {
+          const created = await apiClient.chat.createThread({
+            lectureId,
+            title: lecture?.title || "Lecture Chat",
+          });
+          threadId = created.id;
+        }
+        setLectureThreadId(threadId);
       }
-    } else if (lecture?.subjectId === "sub-2") {
-      // Database systems responses
-      if (lower.includes("join")) {
-        answerText = "In Prof. Jenkins' database lecture, she defines relational joins as:\n- **Inner Join**: Returns rows with matches on *both* sides.\n- **Left Join**: Returns all rows from the left table, padding right missing data with `NULL`.\n- To optimize large joins, create indexes on the matching key columns!";
-      } else if (lower.includes("index") || lower.includes("b-tree") || lower.includes("btree")) {
-        answerText = "A **B-Tree Index** is a self-balancing search tree. It stores key-value records sorted, allowing logarithmic search, sequential ranges, and points queries in $O(\\log N)$ time, instead of full table linear scans of $O(N)$!";
-      }
+
+      const { userMsg, aiMsg } = await apiClient.chat.sendMessage(threadId, query);
+      setLectureChat(prev => [...prev.filter(m => m.id !== optimisticId), userMsg, aiMsg]);
+    } catch (err) {
+      console.error(err);
+      setLectureChat(prev => [...prev, {
+        id: `lc-err-${Date.now()}`,
+        sender: "ai",
+        text: "Could not reach the AI Tutor. Ensure both backend/ and ai-api/ are running with a valid GEMINI_API_KEY.",
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      }]);
+    } finally {
+      setIsTyping(false);
     }
-
-    setLectureChat(prev => [...prev, {
-      id: `lc-ai-${Date.now()}`,
-      sender: "ai",
-      text: answerText,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    }]);
   };
 
   // SVG Concept Map Node Dragging utilities
@@ -270,6 +262,12 @@ To prevent this state, we break one of Edward Coffman's 4 conditions. For exampl
   };
 
   const handleCanvasMouseUp = () => {
+    if (draggedNodeId && conceptMap) {
+      const moved = conceptMap.nodes.find(n => n.id === draggedNodeId);
+      if (moved) {
+        apiClient.conceptMaps.updateNode(conceptMap.id, moved.id, { x: moved.x, y: moved.y }).catch(console.error);
+      }
+    }
     setDraggedNodeId(null);
   };
 
@@ -281,6 +279,9 @@ To prevent this state, we break one of Edward Coffman's 4 conditions. For exampl
     );
 
     setConceptMap({ ...conceptMap, nodes: updatedNodes });
+    apiClient.conceptMaps
+      .updateNode(conceptMap.id, selectedNodeId, { label: editNodeLabel, description: editNodeDesc })
+      .catch(console.error);
     setIsEditingNode(false);
   };
 
