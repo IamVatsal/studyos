@@ -136,7 +136,7 @@ model UserSettings {
 
 model SystemConfig {
   id          Int      @id @default(1)
-  aiModel     String   @default("gemini-2.5-pro") @map("ai_model")
+  aiModel     String   @default("gemini-3.8-flash") @map("ai_model")
   ragEnabled  Boolean  @default(true) @map("rag_enabled")
   maxUploadMB Int      @default(2048) @map("max_upload_mb")
   updatedById String?  @map("updated_by") @db.Uuid

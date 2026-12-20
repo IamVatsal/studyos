@@ -43,6 +43,8 @@ export interface Subject {
   lectureCount: number;
 }
 
+export type LectureStatus = "Processing" | "Ready" | "Failed";
+
 export interface Lecture {
   id: string;
   title: string;
@@ -51,7 +53,7 @@ export interface Lecture {
   professor: string;
   date: string;
   duration: string; // e.g. "45:12"
-  status: "Processing" | "Ready";
+  status: LectureStatus;
   progress?: number; // upload progress if processing
   thumbnail?: string;
   summary?: string;
@@ -88,6 +90,7 @@ export interface ChatMessage {
   sender: "user" | "ai";
   text: string;
   timestamp: string;
+  citations?: string[];
 }
 
 export interface StudyGuide {

@@ -122,7 +122,8 @@ export default function LecturesView({
     const matchesSubject = selectedSubject === "all" || l.subjectId === selectedSubject;
     const matchesStatus = selectedStatus === "all" ||
                           (selectedStatus === "ready" && l.status === "Ready") ||
-                          (selectedStatus === "processing" && l.status === "Processing");
+                          (selectedStatus === "processing" && l.status === "Processing") ||
+                          (selectedStatus === "failed" && l.status === "Failed");
 
     return matchesSearch && matchesSubject && matchesStatus;
   });
@@ -169,6 +170,7 @@ export default function LecturesView({
                 <option value="all">All Statuses</option>
                 <option value="ready">AI Ready</option>
                 <option value="processing">Processing</option>
+                <option value="failed">Failed</option>
               </select>
               <Filter className="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#71717a] pointer-events-none" />
             </div>
@@ -247,7 +249,9 @@ export default function LecturesView({
               className={`group bg-[#18181b] border rounded-2xl overflow-hidden flex flex-col justify-between shadow-sm transition-all ${
                 lec.status === "Ready"
                   ? "border-[#27272a] hover:border-indigo-500/30 hover:bg-[#27272a]/30 cursor-pointer"
-                  : "border-indigo-500/25 bg-indigo-500/5 cursor-default"
+                  : lec.status === "Failed"
+                    ? "border-red-500/25 bg-red-500/5 cursor-default"
+                    : "border-indigo-500/25 bg-indigo-500/5 cursor-default"
               }`}
             >
               <div className="relative aspect-[16/10] bg-[#27272a]/50 border-b border-[#27272a] overflow-hidden">
@@ -288,6 +292,13 @@ export default function LecturesView({
                       />
                     </div>
                   </div>
+                ) : lec.status === "Failed" ? (
+                  <div className="pt-2 border-t border-red-500/10 flex justify-between items-center text-xs">
+                    <span className="flex items-center gap-1 text-red-400 font-semibold">
+                      <AlertCircle className="w-3.5 h-3.5" /> Processing failed
+                    </span>
+                    <span className="text-[10px] text-red-300/80 font-mono">Re-upload to retry</span>
+                  </div>
                 ) : (
                   <div className="pt-2 border-t border-[#27272a] flex justify-between items-center text-xs">
                     <span className="flex items-center gap-1 text-emerald-400 font-semibold">
@@ -312,12 +323,14 @@ export default function LecturesView({
               className={`p-3.5 rounded-xl border text-left flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 transition-all ${
                 lec.status === "Ready"
                   ? "bg-[#18181b] border-[#27272a] hover:border-indigo-500/30 hover:bg-[#27272a]/30 cursor-pointer"
-                  : "bg-indigo-500/5 border-indigo-500/25"
+                  : lec.status === "Failed"
+                    ? "bg-red-500/5 border-red-500/25"
+                    : "bg-indigo-500/5 border-indigo-500/25"
               }`}
             >
               <div className="flex items-center gap-3.5 flex-1 min-w-0">
                 <div className="w-10 h-10 rounded-xl bg-[#27272a]/40 border border-[#27272a] flex items-center justify-center shrink-0">
-                  <Video className={`w-5 h-5 ${lec.status === "Ready" ? "text-indigo-400" : "text-indigo-500 animate-pulse"}`} />
+                  <Video className={`w-5 h-5 ${lec.status === "Ready" ? "text-indigo-400" : lec.status === "Failed" ? "text-red-400" : "text-indigo-500 animate-pulse"}`} />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3">
@@ -348,6 +361,11 @@ export default function LecturesView({
                         style={{ width: `${lec.progress || 0}%` }}
                       />
                     </div>
+                  </div>
+                ) : lec.status === "Failed" ? (
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-red-400">
+                    <AlertCircle className="w-4 h-4" />
+                    <span>Processing failed</span>
                   </div>
                 ) : (
                   <div className="flex items-center gap-1 text-xs font-bold text-indigo-400">

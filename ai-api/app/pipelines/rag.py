@@ -24,8 +24,9 @@ async def retrieve_relevant_chunks(
     query: str,
     top_k: int = 5,
     lecture_id: str | None = None,
+    task: str = "search result",
 ) -> list[RetrievedChunk]:
-    query_embedding = await asyncio.to_thread(embed_text, query)
+    query_embedding = await asyncio.to_thread(embed_text, query, kind="query", task=task)
     pool = get_db_pool()
 
     sql = """
@@ -78,7 +79,9 @@ def _extract_highlight(content: str, query: str, max_len: int = 160) -> str:
         if idx != -1:
             start = max(0, idx - 40)
             end = min(len(content), start + max_len)
-            return content[start:end].strip()
+            highlight = content[start:end].strip()
+            if highlight:
+                return highlight
     return content[:max_len].strip()
 
 
@@ -99,6 +102,8 @@ async def semantic_search_lectures(
         seen_lectures.add(ch.lecture_id)
 
         confidence = max(0, min(100, round(ch.similarity * 100)))
+        match_segment = ch.content[:400].strip() or ch.content[:400]
+        highlight_text = _extract_highlight(match_segment, query) or match_segment[:160]
         hits.append(
             SemanticSearchHit(
                 lectureId=ch.lecture_id,
@@ -106,8 +111,8 @@ async def semantic_search_lectures(
                 subjectName=ch.subject_name,
                 professor=ch.professor,
                 confidence=confidence,
-                matchSegment=ch.content[:400],
-                highlightText=_extract_highlight(ch.content, query),
+                matchSegment=match_segment,
+                highlightText=highlight_text,
                 summary=ch.lecture_summary or ch.content[:220],
                 relatedConcepts=ch.related_concepts[:6],
             )

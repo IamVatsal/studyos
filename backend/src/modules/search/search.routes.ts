@@ -11,6 +11,33 @@ const semanticSearchSchema = z.object({
   topK: z.number().int().min(1).max(20).default(5),
 });
 
+function buildFallbackExcerpt(
+  lecture: { title: string; summary: string | null },
+  query: string
+): { matchSegment: string; highlightText: string } {
+  const segment = (lecture.summary ?? lecture.title).trim() || lecture.title;
+  const trimmedQuery = query.trim();
+  const candidates = trimmedQuery
+    ? [trimmedQuery, ...trimmedQuery.split(/\s+/).filter((term) => term.length > 2)]
+    : [];
+  const lowerSegment = segment.toLowerCase();
+
+  for (const term of candidates) {
+    const idx = lowerSegment.indexOf(term.toLowerCase());
+    if (idx !== -1) {
+      return {
+        matchSegment: segment,
+        highlightText: segment.slice(idx, idx + term.length),
+      };
+    }
+  }
+
+  return {
+    matchSegment: segment,
+    highlightText: segment.slice(0, Math.min(120, segment.length)),
+  };
+}
+
 searchRouter.post('/semantic', async (req, res, next) => {
   try {
     const { query, topK } = semanticSearchSchema.parse(req.body ?? {});
@@ -52,17 +79,20 @@ searchRouter.post('/semantic', async (req, res, next) => {
     });
 
     res.json(
-      lectures.map((lec) => ({
-        lectureId: lec.id,
-        lectureTitle: lec.title,
-        subjectName: lec.subject.name,
-        professor: lec.professor,
-        confidence: query.trim() ? 85 : 100,
-        matchSegment: lec.summary ?? lec.title,
-        highlightText: query.trim() || lec.title,
-        summary: lec.summary ?? '',
-        relatedConcepts: lec.keyTopics,
-      }))
+      lectures.map((lec) => {
+        const excerpt = buildFallbackExcerpt(lec, query);
+        return {
+          lectureId: lec.id,
+          lectureTitle: lec.title,
+          subjectName: lec.subject.name,
+          professor: lec.professor,
+          confidence: query.trim() ? 85 : 100,
+          matchSegment: excerpt.matchSegment,
+          highlightText: excerpt.highlightText,
+          summary: lec.summary ?? '',
+          relatedConcepts: lec.keyTopics,
+        };
+      })
     );
   } catch (err) {
     next(err);

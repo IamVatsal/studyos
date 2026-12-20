@@ -92,6 +92,16 @@ export function App() {
     }
   }, []);
 
+  // Poll the workspace while any lecture upload is still being ingested.
+  useEffect(() => {
+    if (!currentUser || currentUser.role !== 'Student') return;
+    if (!lectures.some((lecture) => lecture.status === 'Processing')) return;
+    const timer = window.setInterval(() => {
+      void loadWorkspaceData();
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [currentUser, lectures, loadWorkspaceData]);
+
   // Re-validate stored JWT on initial mount
   useEffect(() => {
     if (!getAuthToken()) return;

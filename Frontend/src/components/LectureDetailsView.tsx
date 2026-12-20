@@ -25,6 +25,10 @@ import {
 } from "lucide-react";
 import { Lecture, Quiz, StudyGuide, ConceptMap, ChatMessage } from "../types";
 import { apiClient } from "../lib/apiClient";
+import {
+  clientPointToConceptCanvas,
+  formatQuizTimeLimit,
+} from "../lib/uiLogic";
 
 interface LectureDetailsViewProps {
   lectureId: string;
@@ -45,6 +49,8 @@ export default function LectureDetailsView({
   const [quiz, setQuiz] = useState<Quiz | null>(null);
   const [guide, setGuide] = useState<StudyGuide | null>(null);
   const [conceptMap, setConceptMap] = useState<ConceptMap | null>(null);
+  const [generatingAsset, setGeneratingAsset] = useState<"guide" | "quiz" | "map" | null>(null);
+  const [assetError, setAssetError] = useState<string | null>(null);
 
   // Active timed Quiz Engine states
   const [activeQuizStarted, setActiveQuizStarted] = useState(false);
@@ -75,10 +81,14 @@ export default function LectureDetailsView({
 
   // Load lecture assets
   useEffect(() => {
+    let cancelled = false;
+
     async function loadAllAssets() {
       setLoading(true);
+      setAssetError(null);
       try {
         const lecData = await apiClient.lectures.get(lectureId);
+        if (cancelled) return;
         if (lecData) {
           setLecture(lecData);
 
@@ -89,22 +99,88 @@ export default function LectureDetailsView({
             apiClient.conceptMaps.list()
           ]);
 
-          const foundQuiz = quizzes.find(q => q.lectureId === lectureId || q.id === lecData.quizId);
-          const foundGuide = guides.find(g => g.lectureId === lectureId || g.id === lecData.studyGuideId);
-          const foundMap = maps.find(m => m.lectureId === lectureId || m.id === lecData.conceptMapId);
+          if (cancelled) return;
+          const byLectureThenId = <T extends { id: string; lectureId?: string }>(
+            items: T[],
+            id?: string
+          ): T | undefined =>
+            (id ? items.find((item) => item.id === id) : undefined) ??
+            items.find((item) => item.lectureId === lectureId) ??
+            (id ? items.find((item) => item.id === id) : undefined);
 
-          if (foundQuiz) setQuiz(foundQuiz);
-          if (foundGuide) setGuide(foundGuide);
-          if (foundMap) setConceptMap(foundMap);
+          const foundQuiz = byLectureThenId(quizzes, lecData.quizId);
+          const foundGuide = byLectureThenId(guides, lecData.studyGuideId);
+          const foundMap = byLectureThenId(maps, lecData.conceptMapId);
+
+          setQuiz(foundQuiz ?? null);
+          setGuide(foundGuide ?? null);
+          setConceptMap(foundMap ?? null);
         }
       } catch (err) {
         console.error("Error loading lecture detail assets", err);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
-    loadAllAssets();
+    void loadAllAssets();
+    return () => {
+      cancelled = true;
+    };
   }, [lectureId]);
+
+  // Poll lecture status while a background ingestion is still running
+  useEffect(() => {
+    if (!lecture || lecture.status !== "Processing") return;
+    let cancelled = false;
+    const timer = window.setInterval(async () => {
+      try {
+        const status = await apiClient.lectures.status(lectureId);
+        if (cancelled) return;
+        if (status.status !== "Processing") {
+          const fullLecture = await apiClient.lectures.get(lectureId);
+          if (cancelled) return;
+          setLecture(fullLecture);
+        } else {
+          setLecture((prev) =>
+            prev ? { ...prev, status: "Processing", progress: status.progress } : prev
+          );
+        }
+      } catch (err) {
+        console.error("Failed to poll lecture status:", err);
+      }
+    }, 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [lecture?.id, lecture?.status, lectureId]);
+
+  const handleGenerateAsset = async (asset: "guide" | "quiz" | "map") => {
+    if (generatingAsset) return;
+    setGeneratingAsset(asset);
+    setAssetError(null);
+    try {
+      if (asset === "guide") {
+        const generated = await apiClient.studyGuides.generate(lectureId);
+        setGuide(generated);
+      } else if (asset === "quiz") {
+        const generated = await apiClient.quizzes.generate(lectureId, 5);
+        setQuiz(generated);
+        setActiveQuizStarted(false);
+        setIsQuizFinished(false);
+        setQuizScore(0);
+      } else {
+        const generated = await apiClient.conceptMaps.generate(lectureId);
+        setConceptMap(generated);
+        setSelectedNodeId(null);
+        setIsEditingNode(false);
+      }
+    } catch (err) {
+      setAssetError(err instanceof Error ? err.message : "AI generation failed. Please try again.");
+    } finally {
+      setGeneratingAsset(null);
+    }
+  };
 
   // Quiz Timer countdown
   useEffect(() => {
@@ -114,7 +190,6 @@ export default function LectureDetailsView({
         setQuizTimer((prev) => {
           if (prev <= 1) {
             setIsQuizFinished(true);
-            calculateQuizScore();
             clearInterval(timer);
             return 0;
           }
@@ -124,6 +199,13 @@ export default function LectureDetailsView({
     }
     return () => clearInterval(timer);
   }, [activeQuizStarted, isQuizFinished, quizTimer]);
+
+  // Persist the score once when the quiz ends (including timer expiry).
+  useEffect(() => {
+    if (!isQuizFinished || !quiz) return;
+    calculateQuizScore();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isQuizFinished, quiz?.id]);
 
   // Chat scroll anchor
   useEffect(() => {
@@ -161,25 +243,24 @@ export default function LectureDetailsView({
       setSelectedAnswerIndex(null);
       setIsAnswerSubmitted(false);
     } else {
-      // Calculate final score
+      // Calculate final score via the finish effect
       setIsQuizFinished(true);
-      calculateQuizScore();
     }
   };
 
-  const calculateQuizScore = () => {
-    if (!quiz) return;
+  const calculateQuizScore = (answers = userAnswers) => {
+    if (!quiz || quiz.questions.length === 0) return;
     let correct = 0;
     quiz.questions.forEach((q, idx) => {
-      if (userAnswers[idx] === q.correctAnswerIndex) {
+      if (answers[idx] === q.correctAnswerIndex) {
         correct += 1;
       }
     });
     const percentage = Math.round((correct / quiz.questions.length) * 100);
     setQuizScore(percentage);
 
-    // Save score back to mock storage
-    apiClient.quizzes.submitAttempt(quiz.id, { score: percentage, answers: userAnswers }).catch(console.error);
+    // Save score back to backend
+    apiClient.quizzes.submitAttempt(quiz.id, { score: percentage, answers }).catch(console.error);
   };
 
   // Lecture-scoped RAG chat wired to backend /api/chat/threads
@@ -250,12 +331,17 @@ export default function LectureDetailsView({
     if (!draggedNodeId || !conceptMap || !canvasRef.current) return;
 
     const svgRect = canvasRef.current.getBoundingClientRect();
-    const x = Math.round(e.clientX - svgRect.left);
-    const y = Math.round(e.clientY - svgRect.top);
+    const position = clientPointToConceptCanvas(
+      e.clientX,
+      e.clientY,
+      svgRect
+    );
+    const x = position.x;
+    const y = position.y;
 
     // Update node coordinate
     const updatedNodes = conceptMap.nodes.map(n =>
-      n.id === draggedNodeId ? { ...n, x: Math.max(20, Math.min(x, 500)), y: Math.max(20, Math.min(y, 450)) } : n
+      n.id === draggedNodeId ? { ...n, x, y } : n
     );
 
     setConceptMap({ ...conceptMap, nodes: updatedNodes });
@@ -331,6 +417,18 @@ export default function LectureDetailsView({
             <span className="flex items-center gap-1.5"><Clock className="w-4 h-4 text-[#71717a]" /> {lecture.duration}</span>
             <span className="flex items-center gap-1.5"><BookOpen className="w-4 h-4 text-[#71717a]" /> 12 Study Sections</span>
           </div>
+          {lecture.status === "Failed" && (
+            <div className="inline-flex items-center gap-2 rounded-xl border border-red-500/25 bg-red-950/30 px-3 py-2 text-xs font-semibold text-red-300">
+              <XCircle className="w-4 h-4" />
+              Processing failed. Re-upload this lecture to retry AI ingestion.
+            </div>
+          )}
+          {lecture.status === "Processing" && (
+            <div className="inline-flex items-center gap-2 rounded-xl border border-indigo-500/25 bg-indigo-950/30 px-3 py-2 text-xs font-semibold text-indigo-300">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              AI ingestion in progress ({lecture.progress || 0}%). The study room unlocks automatically when completed.
+            </div>
+          )}
         </div>
 
         <div className="flex items-end gap-2 text-xs font-bold text-[#71717a] font-mono shrink-0">
@@ -372,6 +470,12 @@ export default function LectureDetailsView({
 
       {/* TAB CONTENTS BOX */}
       <div className="bg-[#18181b] border border-[#27272a] rounded-2xl p-6 min-h-[400px]">
+        {assetError && (
+          <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-950/20 p-3 text-xs text-red-300 text-left">
+            <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+            <span>{assetError}</span>
+          </div>
+        )}
 
         {/* 1. OVERVIEW TAB */}
         {activeTab === "overview" && (
@@ -452,6 +556,18 @@ export default function LectureDetailsView({
         {/* 3. STUDY GUIDE TAB */}
         {activeTab === "guide" && (
           <div className="space-y-6 text-left">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-sm font-bold text-gray-200">AI Study Guide</h2>
+              <button
+                type="button"
+                onClick={() => handleGenerateAsset("guide")}
+                disabled={generatingAsset !== null || lecture.status !== "Ready"}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3 py-1.5 text-xs font-bold text-indigo-300 hover:bg-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {generatingAsset === "guide" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                {guide ? "Regenerate Study Guide" : "Generate Study Guide"}
+              </button>
+            </div>
             {!guide ? (
               <div className="text-center text-gray-500 py-12">No study guide generated for this topic yet.</div>
             ) : (
@@ -461,7 +577,14 @@ export default function LectureDetailsView({
                   <span className="text-xs font-mono text-gray-500">Last updated: {guide.lastUpdated}</span>
                 </div>
 
-                {guide.chapters.map((ch) => (
+                {lecture.status !== "Ready" && (
+              <div className="text-xs text-[#a1a1aa] font-semibold">
+                {lecture.status === "Failed"
+                  ? "AI ingestion failed for this lecture. Generate buttons are disabled until the material is re-uploaded."
+                  : "AI ingestion is still running. Generate buttons will unlock when processing completes."}
+              </div>
+            )}
+            {guide.chapters.map((ch) => (
                   <div key={ch.id} className="space-y-4 bg-gray-950/10 p-5 rounded-2xl border border-gray-850">
                     <h3 className="text-sm font-bold text-gray-100 border-b border-gray-800 pb-1.5">{ch.title}</h3>
                     <p className="text-xs text-gray-400 leading-relaxed">{ch.content}</p>
@@ -508,6 +631,18 @@ export default function LectureDetailsView({
         {/* 4. INTERACTIVE QUIZ TAB */}
         {activeTab === "quiz" && (
           <div className="text-left space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-sm font-bold text-gray-200">AI Practice Quiz</h2>
+              <button
+                type="button"
+                onClick={() => handleGenerateAsset("quiz")}
+                disabled={generatingAsset !== null || lecture.status !== "Ready"}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3 py-1.5 text-xs font-bold text-indigo-300 hover:bg-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {generatingAsset === "quiz" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                {quiz ? "Regenerate Quiz" : "Generate Quiz"}
+              </button>
+            </div>
             {!quiz ? (
               <div className="text-center text-gray-500 py-12">No quiz compiled for this lecture.</div>
             ) : !activeQuizStarted ? (
@@ -518,13 +653,13 @@ export default function LectureDetailsView({
                 </div>
                 <div>
                   <h3 className="text-lg font-bold text-gray-200">Prepare for Exam: {quiz.title}</h3>
-                  <p className="text-xs text-gray-500 max-w-xs mx-auto mt-1">This quiz contains {quiz.questionsCount} high-density MCQ questions generated directly from transcribed slides. There is a 5-minute timer.</p>
+                  <p className="text-xs text-gray-500 max-w-xs mx-auto mt-1">This quiz contains {quiz.questions.length} high-density MCQ questions generated directly from transcribed slides. There is a {formatQuizTimeLimit(quiz.timeLimit).toLowerCase()} timer.</p>
                 </div>
 
                 <div className="grid grid-cols-2 gap-4 w-full text-left bg-gray-900/40 p-4 border border-gray-850 rounded-2xl">
                   <div>
                     <span className="text-[10px] uppercase font-bold text-gray-500">Time Limit</span>
-                    <h4 className="text-sm font-bold text-gray-200 mt-0.5">5 Minutes</h4>
+                    <h4 className="text-sm font-bold text-gray-200 mt-0.5">{formatQuizTimeLimit(quiz.timeLimit)}</h4>
                   </div>
                   <div>
                     <span className="text-[10px] uppercase font-bold text-gray-500">Record Score</span>
@@ -704,6 +839,18 @@ export default function LectureDetailsView({
         {/* 5. CONCEPT MAP TAB */}
         {activeTab === "map" && (
           <div className="space-y-6 text-left">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-sm font-bold text-gray-200">AI Concept Map</h2>
+              <button
+                type="button"
+                onClick={() => handleGenerateAsset("map")}
+                disabled={generatingAsset !== null || lecture.status !== "Ready"}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3 py-1.5 text-xs font-bold text-indigo-300 hover:bg-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {generatingAsset === "map" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                {conceptMap ? "Regenerate Concept Map" : "Generate Concept Map"}
+              </button>
+            </div>
             {!conceptMap ? (
               <div className="text-center text-gray-500 py-12">No concept map cataloged.</div>
             ) : (
@@ -931,6 +1078,18 @@ export default function LectureDetailsView({
                       : "bg-[#111422]/65 border border-purple-950/50 text-gray-300 rounded-tl-none text-left"
                   }`}>
                     <p className="whitespace-pre-line">{msg.text}</p>
+                    {msg.sender === "ai" && msg.citations && msg.citations.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {msg.citations.map((citation, idx) => (
+                          <span
+                            key={idx}
+                            className="rounded-md border border-purple-500/20 bg-purple-950/30 px-1.5 py-0.5 text-[9px] font-mono text-purple-300"
+                          >
+                            [{idx + 1}] {citation}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                     <div className="text-[8px] text-gray-500 text-right mt-1.5 font-mono">{msg.timestamp}</div>
                   </div>
                 </div>

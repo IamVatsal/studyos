@@ -38,7 +38,7 @@ async function main() {
     update: {},
     create: {
       id: 1,
-      aiModel: 'gemini-2.5-pro',
+      aiModel: 'gemini-3.8-flash',
       ragEnabled: true,
       maxUploadMB: 2048,
       updatedById: admin.id,

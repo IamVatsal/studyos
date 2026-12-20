@@ -58,7 +58,7 @@ async def test_postgres(dsn: str) -> int:
     clean_dsn = dsn.split("?")[0]
     parsed = urlparse(clean_dsn)
     host = parsed.hostname or "localhost"
-    port = parsed.port or 5432
+    port = parsed.port or 5439
     user = parsed.username or ""
     password = parsed.password or ""
     dbname = (parsed.path or "/").lstrip("/")

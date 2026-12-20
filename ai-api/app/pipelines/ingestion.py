@@ -1,11 +1,18 @@
 import asyncio
 import logging
 import os
+import time
 import uuid
 from google.genai import types
 from pydantic import BaseModel
 from app.core.config import settings
-from app.core.gemini import embed_text, get_gemini_client
+from app.core.gemini import (
+    GeminiResponseError,
+    GeminiUnavailableError,
+    _call_with_retry,
+    embed_text,
+    get_gemini_client,
+)
 from app.db.pool import get_db_pool
 from app.schemas.contracts import ProcessLectureRequest, TermDefinition
 
@@ -60,9 +67,34 @@ def chunk_transcript(
     return chunks
 
 
+def _file_state_name(uploaded) -> str | None:
+    state = getattr(uploaded, "state", None)
+    if state is None:
+        return None
+    value = getattr(state, "value", state)
+    return str(value).upper().split(".")[-1]
+
+
+def _wait_for_file_active(client, uploaded):
+    deadline = time.monotonic() + settings.file_processing_timeout_seconds
+    while True:
+        state = _file_state_name(uploaded)
+        if state in (None, "ACTIVE"):
+            return uploaded
+        if "FAILED" in state:
+            raise GeminiResponseError("Gemini failed to process the uploaded lecture file.")
+        if time.monotonic() >= deadline:
+            raise GeminiUnavailableError(
+                "Timed out waiting for Gemini to finish processing the lecture file."
+            )
+        time.sleep(settings.file_poll_interval_seconds)
+        uploaded = client.files.get(name=uploaded.name)
+
+
 def _extract_lecture_with_gemini(file_url: str, mime_type: str, model: str | None) -> ExtractedLecturePayload:
     client = get_gemini_client()
     chosen_model = model or settings.default_model
+    uploaded = None
 
     instruction = (
         "Analyze this lecture material (audio, video, PDF, or text) and return structured JSON containing:\n"
@@ -72,29 +104,54 @@ def _extract_lecture_with_gemini(file_url: str, mime_type: str, model: str | Non
         "4. transcript: ordered segments with speaker, timestamp (MM:SS or page/section label), and text."
     )
 
-    if mime_type.startswith("text/") and os.path.exists(file_url):
-        with open(file_url, "r", encoding="utf-8", errors="ignore") as f:
-            raw_text = f.read()
-        contents = [instruction, raw_text]
-    else:
-        uploaded = client.files.upload(file=file_url)
-        contents = [uploaded, instruction]
+    try:
+        if mime_type.startswith("text/") and os.path.exists(file_url):
+            with open(file_url, "r", encoding="utf-8", errors="ignore") as f:
+                raw_text = f.read()
+            contents = [instruction, raw_text]
+        else:
+            if not os.path.exists(file_url):
+                raise FileNotFoundError(f"Lecture file not found: {file_url}")
+            uploaded = client.files.upload(
+                file=file_url,
+                config=types.UploadFileConfig(mime_type=mime_type),
+            )
+            uploaded = _wait_for_file_active(client, uploaded)
+            contents = [uploaded, instruction]
 
-    response = client.models.generate_content(
-        model=chosen_model,
-        contents=contents,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=ExtractedLecturePayload,
-        ),
-    )
-    return ExtractedLecturePayload.model_validate_json(response.text)
+        response = _call_with_retry(
+            lambda: client.models.generate_content(
+                model=chosen_model,
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=ExtractedLecturePayload,
+                ),
+            ),
+            invalid_response=True,
+        )
+        text = response.text
+        if not text:
+            raise GeminiResponseError("Gemini returned an empty lecture extraction.")
+        return ExtractedLecturePayload.model_validate_json(text)
+    finally:
+        if uploaded is not None and getattr(uploaded, "name", None):
+            try:
+                client.files.delete(name=uploaded.name)
+            except Exception:  # noqa: BLE001 - cleanup must not mask extraction errors
+                logger.debug("Could not delete uploaded Gemini file %s", uploaded.name)
 
 
 async def process_lecture_pipeline(req: ProcessLectureRequest) -> None:
     pool = get_db_pool()
     try:
         async with pool.acquire() as conn:
+            lecture_title = (
+                await conn.fetchval(
+                    "SELECT title FROM lectures WHERE id = $1::uuid;", req.lecture_id
+                )
+                or "none"
+            )
             await conn.execute(
                 "UPDATE lectures SET status = 'Processing', progress = 25, updated_at = NOW() WHERE id = $1::uuid;",
                 req.lecture_id,
@@ -106,6 +163,30 @@ async def process_lecture_pipeline(req: ProcessLectureRequest) -> None:
             req.mime_type,
             req.model,
         )
+
+        # Compute every embedding before touching existing lecture data so a failure
+        # (e.g. Gemini rate limits) preserves the previous transcript and chunks.
+        chunks = chunk_transcript(extracted.transcript)
+        if not chunks and extracted.summary:
+            chunks = [(extracted.summary, "00:00")]
+
+        chunk_rows = []
+        for idx, (chunk_text, start_time) in enumerate(chunks):
+            vec = await asyncio.to_thread(
+                embed_text, chunk_text, kind="document", title=lecture_title
+            )
+            chunk_rows.append(
+                (
+                    str(uuid.uuid4()),
+                    req.lecture_id,
+                    req.user_id,
+                    idx,
+                    chunk_text,
+                    start_time,
+                    extracted.key_topics[:5],
+                    vec,
+                )
+            )
 
         async with pool.acquire() as conn:
             async with conn.transaction():
@@ -134,40 +215,6 @@ async def process_lecture_pipeline(req: ProcessLectureRequest) -> None:
                         ],
                     )
 
-                await conn.execute(
-                    """
-                    UPDATE lectures
-                    SET summary = $2, key_topics = $3, progress = 65, updated_at = NOW()
-                    WHERE id = $1::uuid;
-                    """,
-                    req.lecture_id,
-                    extracted.summary,
-                    extracted.key_topics,
-                )
-
-        # Chunk transcript & generate pgvector embeddings
-        chunks = chunk_transcript(extracted.transcript)
-        if not chunks and extracted.summary:
-            chunks = [(extracted.summary, "00:00")]
-
-        chunk_rows = []
-        for idx, (chunk_text, start_time) in enumerate(chunks):
-            vec = await asyncio.to_thread(embed_text, chunk_text)
-            chunk_rows.append(
-                (
-                    str(uuid.uuid4()),
-                    req.lecture_id,
-                    req.user_id,
-                    idx,
-                    chunk_text,
-                    start_time,
-                    extracted.key_topics[:5],
-                    vec,
-                )
-            )
-
-        async with pool.acquire() as conn:
-            async with conn.transaction():
                 if chunk_rows:
                     await conn.executemany(
                         """
@@ -179,8 +226,14 @@ async def process_lecture_pipeline(req: ProcessLectureRequest) -> None:
                     )
 
                 await conn.execute(
-                    "UPDATE lectures SET status = 'Ready', progress = 100, updated_at = NOW() WHERE id = $1::uuid;",
+                    """
+                    UPDATE lectures
+                    SET summary = $2, key_topics = $3, status = 'Ready', progress = 100, updated_at = NOW()
+                    WHERE id = $1::uuid;
+                    """,
                     req.lecture_id,
+                    extracted.summary,
+                    extracted.key_topics,
                 )
 
         logger.info("Lecture %s processed successfully (%d vector chunks).", req.lecture_id, len(chunk_rows))

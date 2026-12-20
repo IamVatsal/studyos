@@ -14,10 +14,10 @@ class SynthesizeNotesRequest(BaseModel):
 
 
 class SynthesizeNotesResponse(BaseModel):
-    title: str
-    summary: str
-    highlights: list[str]
-    terms: list[TermDefinition]
+    title: str = Field(min_length=1)
+    summary: str = Field(min_length=1)
+    highlights: list[str] = Field(min_length=1)
+    terms: list[TermDefinition] = Field(min_length=1)
 
 
 # --- Quiz Generation ---
@@ -29,31 +29,31 @@ class GenerateQuizRequest(BaseModel):
 
 
 class GeneratedMCQ(BaseModel):
-    question: str
+    question: str = Field(min_length=1)
     options: list[str] = Field(min_length=4, max_length=4)
     correctAnswerIndex: int = Field(ge=0, le=3)
-    explanation: str
+    explanation: str = Field(min_length=1)
 
 
 class GenerateQuizResponse(BaseModel):
-    title: str
-    questions: list[GeneratedMCQ]
+    title: str = Field(min_length=1)
+    questions: list[GeneratedMCQ] = Field(min_length=1)
 
 
 # --- Study Guide Generation ---
 class VivaQuestion(BaseModel):
-    question: str
-    answer: str
+    question: str = Field(min_length=1)
+    answer: str = Field(min_length=1)
 
 
 class StudyGuideChapterOut(BaseModel):
-    title: str
-    content: str
-    keyPoints: list[str]
+    title: str = Field(min_length=1)
+    content: str = Field(min_length=1)
+    keyPoints: list[str] = Field(min_length=1)
     definitions: list[TermDefinition]
-    examples: list[str]
-    commonMistakes: list[str]
-    vivaQuestions: list[VivaQuestion]
+    examples: list[str] = Field(min_length=1)
+    commonMistakes: list[str] = Field(min_length=1)
+    vivaQuestions: list[VivaQuestion] = Field(min_length=1)
 
 
 class GenerateStudyGuideRequest(BaseModel):
@@ -63,14 +63,14 @@ class GenerateStudyGuideRequest(BaseModel):
 
 
 class GenerateStudyGuideResponse(BaseModel):
-    title: str
-    chapters: list[StudyGuideChapterOut]
+    title: str = Field(min_length=1)
+    chapters: list[StudyGuideChapterOut] = Field(min_length=1)
 
 
 # --- Concept Map Generation ---
 class ConceptNodeOut(BaseModel):
-    id: str
-    label: str
+    id: str = Field(min_length=1)
+    label: str = Field(min_length=1)
     description: str
     type: Literal["root", "category", "concept", "detail"]
     x: float
@@ -78,9 +78,9 @@ class ConceptNodeOut(BaseModel):
 
 
 class ConceptEdgeOut(BaseModel):
-    id: str
-    source: str
-    target: str
+    id: str = Field(min_length=1)
+    source: str = Field(min_length=1)
+    target: str = Field(min_length=1)
     label: str | None = None
 
 
@@ -91,8 +91,8 @@ class GenerateConceptMapRequest(BaseModel):
 
 
 class GenerateConceptMapResponse(BaseModel):
-    title: str
-    nodes: list[ConceptNodeOut]
+    title: str = Field(min_length=1)
+    nodes: list[ConceptNodeOut] = Field(min_length=1)
     edges: list[ConceptEdgeOut]
 
 
@@ -143,4 +143,3 @@ class ProcessLectureRequest(BaseModel):
     file_url: str
     mime_type: str
     model: str | None = None
-    callback_url: str | None = None

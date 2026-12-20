@@ -19,7 +19,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({ currentU
   const [users, setUsers] = useState<User[]>([]);
   const [auditLogs, setAuditLogs] = useState<AdminLog[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [aiModel, setAiModel] = useState('gemini-2.5-pro');
+  const [aiModel, setAiModel] = useState('gemini-3.8-flash');
   const [maxUploadMB, setMaxUploadMB] = useState(2048);
   const [ragEnabled, setRagEnabled] = useState(true);
 
@@ -373,9 +373,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({ currentU
                     onChange={(e) => updateConfig({ aiModel: e.target.value })}
                     className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-zinc-200"
                   >
-                    <option value="gemini-2.5-pro">Google Gemini 2.5 Pro (Recommended)</option>
-                    <option value="gemini-2.5-flash">Google Gemini 2.5 Flash (Low Latency)</option>
-                    <option value="gpt-4o">OpenAI GPT-4o</option>
+                    <option value="gemini-3.8-flash">Google Gemini 3.8 Flash (Recommended)</option>
+                    <option value="gemini-3.1-pro-preview">Google Gemini 3.1 Pro (Preview)</option>
+                    <option value="gemini-2.5-flash">Google Gemini 2.5 Flash (Legacy)</option>
                   </select>
                 </div>
                 <div className="flex items-center justify-between">

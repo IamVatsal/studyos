@@ -255,12 +255,14 @@ export default function DashboardView({
                 className={`p-3.5 rounded-xl border text-left flex items-center justify-between gap-4 transition-all ${
                   lec.status === "Ready"
                     ? "bg-[#27272a]/20 border-[#27272a] hover:bg-[#27272a]/40 hover:border-[#3f3f46] cursor-pointer"
-                    : "bg-indigo-500/5 border-indigo-500/20"
+                    : lec.status === "Failed"
+                      ? "bg-red-500/5 border-red-500/20"
+                      : "bg-indigo-500/5 border-indigo-500/20"
                 }`}
               >
                 <div className="flex items-center gap-3 flex-1 min-w-0">
                   <div className="w-10 h-10 rounded-lg bg-[#27272a]/50 border border-[#27272a] flex items-center justify-center shrink-0">
-                    <Video className={`w-5 h-5 ${lec.status === "Ready" ? "text-indigo-400" : "text-indigo-500 animate-pulse"}`} />
+                    <Video className={`w-5 h-5 ${lec.status === "Ready" ? "text-indigo-400" : lec.status === "Failed" ? "text-red-400" : "text-indigo-500 animate-pulse"}`} />
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
@@ -294,6 +296,10 @@ export default function DashboardView({
                     <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-400 group-hover:text-indigo-300">
                       <span>Study Room</span>
                       <ChevronRight className="w-3.5 h-3.5" />
+                    </div>
+                  ) : lec.status === "Failed" ? (
+                    <div className="px-2 py-0.5 rounded-full bg-red-500/10 border border-red-500/20 text-red-400 text-[9px] font-extrabold uppercase">
+                      Failed
                     </div>
                   ) : (
                     <div className="px-2 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-[9px] font-extrabold uppercase animate-pulse">

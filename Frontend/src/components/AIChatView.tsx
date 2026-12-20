@@ -255,6 +255,18 @@ export default function AIChatView() {
                     : "bg-[#27272a]/20 border border-[#27272a] text-[#fafafa] rounded-tl-none text-left shadow-sm"
                 }`}>
                   <p className="whitespace-pre-line">{msg.text}</p>
+                  {msg.sender === "ai" && msg.citations && msg.citations.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {msg.citations.map((citation, idx) => (
+                        <span
+                          key={idx}
+                          className="rounded-md border border-indigo-500/20 bg-indigo-500/10 px-1.5 py-0.5 text-[9px] font-mono text-indigo-300"
+                        >
+                          [{idx + 1}] {citation}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   <div className="text-[8px] text-[#71717a] text-right mt-1.5 font-mono">{msg.timestamp}</div>
                 </div>
               </div>

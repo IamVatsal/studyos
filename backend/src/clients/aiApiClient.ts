@@ -92,7 +92,6 @@ export const aiApiClient = {
     file_url: string;
     mime_type: string;
     model?: string;
-    callback_url?: string;
   }) => postToAiApi<typeof payload, { status: string; lecture_id: string }>('/ai/lectures/process', payload),
 
   synthesizeNotes: (payload: { raw_notes: string; model?: string }) =>

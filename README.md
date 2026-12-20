@@ -38,7 +38,7 @@ StudyOS/
 ## Features
 
 ### Student Workspace
-- **Lecture Library & Ingestion**: Upload `.mp3`, `.mp4`, `.wav`, `.m4a`, `.pdf`, `.txt`, or `.md` files; `ai-api` extracts transcripts, summaries, key topics, and glossary definitions, then chunks and embeds them into `pgvector` (`text-embedding-004`, 768 dims).
+- **Lecture Library & Ingestion**: Upload `.mp3`, `.mp4`, `.wav`, `.m4a`, `.pdf`, `.txt`, or `.md` files; `ai-api` extracts transcripts, summaries, key topics, and glossary definitions, then chunks and embeds them into `pgvector` (`gemini-embedding-2`, 768 dims).
 - **AI Note Synthesizer**: Compiles rough class notes into structured summaries, bullet highlights, and glossary cards.
 - **Study Guides, Quizzes & Concept Maps**: Generate multi-chapter study guides (with viva questions & common mistakes), timed MCQ quizzes with score tracking, and interactive SVG concept maps with persisted drag-and-drop node positions and inline edits.
 - **RAG AI Tutor**: Global and lecture-scoped chat threads grounded in `lecture_chunks` with configurable tutor style (`concise`, `elaborate`, `interactive`).
@@ -82,8 +82,8 @@ INTERNAL_SERVICE_KEY="studyos-internal-dev-key"
 GEMINI_API_KEY="your-real-gemini-api-key"
 DATABASE_URL="postgresql://studyos:123@localhost:5439/studyos"
 INTERNAL_SERVICE_KEY="studyos-internal-dev-key"
-DEFAULT_MODEL="gemini-2.5-pro"
-EMBEDDING_MODEL="text-embedding-004"
+DEFAULT_MODEL="gemini-3.8-flash"
+EMBEDDING_MODEL="gemini-embedding-2"
 ```
 
 *(Keep `INTERNAL_SERVICE_KEY` identical in `backend/.env` and `ai-api/.env`.)*

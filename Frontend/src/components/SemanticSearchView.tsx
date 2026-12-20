@@ -7,6 +7,7 @@ import React, { useState, useEffect } from "react";
 import { Search, Sparkles, BookOpen, Clock, Award, ChevronRight, CornerDownRight, ArrowRight } from "lucide-react";
 import { SearchResult } from "../types";
 import { apiClient } from "../lib/apiClient";
+import { splitSearchExcerpt } from "../lib/uiLogic";
 
 interface SemanticSearchViewProps {
   onSelectLecture: (id: string) => void;
@@ -162,11 +163,20 @@ export default function SemanticSearchView({ onSelectLecture }: SemanticSearchVi
                     <CornerDownRight className="w-3.5 h-3.5" /> High-Density Excerpt Match:
                   </span>
                   <p className="text-xs text-[#a1a1aa] italic leading-relaxed">
-                    {res.matchSegment.split(res.highlightText)[0]}
-                    <span className="bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 px-1 py-0.5 rounded font-bold font-mono">
-                      {res.highlightText}
-                    </span>
-                    {res.matchSegment.split(res.highlightText)[1]}
+                    {(() => {
+                      const [before, match, after] = splitSearchExcerpt(res.matchSegment, res.highlightText);
+                      return (
+                        <>
+                          {before}
+                          {match && (
+                            <span className="bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 px-1 py-0.5 rounded font-bold font-mono">
+                              {match}
+                            </span>
+                          )}
+                          {after}
+                        </>
+                      );
+                    })()}
                   </p>
                 </div>
 

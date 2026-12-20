@@ -5,7 +5,6 @@ import multer from 'multer';
 import { z } from 'zod';
 import { LectureStatus, RecentActivityType } from '@prisma/client';
 import { prisma } from '../../config/db.js';
-import { env } from '../../config/env.js';
 import { aiApiClient } from '../../clients/aiApiClient.js';
 import { getActiveSystemConfig, logRecentActivity, recordStudyActivity } from '../../lib/activity.js';
 
@@ -73,7 +72,7 @@ function serializeLecture(lec: {
     professor: lec.professor,
     date: lec.lectureDate.toISOString().split('T')[0],
     duration: formatSecondsToDuration(lec.durationSeconds),
-    status: lec.status === LectureStatus.Ready ? 'Ready' : 'Processing',
+    status: lec.status,
     progress: lec.progress,
     thumbnail: lec.thumbnailUrl ?? undefined,
     summary: lec.summary ?? undefined,
@@ -99,13 +98,13 @@ lecturesRouter.get('/', async (req, res, next) => {
       where: {
         userId: req.user!.id,
         ...(subjectId ? { subjectId } : {}),
-        ...(status === 'Ready' || status === 'Processing' ? { status } : {}),
+        ...(status === 'Ready' || status === 'Processing' || status === 'Failed' ? { status } : {}),
       },
       include: {
         subject: { select: { name: true } },
-        studyGuides: { select: { id: true }, take: 1 },
-        quizzes: { select: { id: true }, take: 1 },
-        conceptMaps: { select: { id: true }, take: 1 },
+        studyGuides: { select: { id: true }, orderBy: { createdAt: 'desc' }, take: 1 },
+        quizzes: { select: { id: true }, orderBy: { createdAt: 'desc' }, take: 1 },
+        conceptMaps: { select: { id: true }, orderBy: { updatedAt: 'desc' }, take: 1 },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -124,9 +123,9 @@ lecturesRouter.get('/:id', async (req, res, next) => {
         subject: { select: { name: true } },
         definitions: { select: { term: true, definition: true } },
         transcriptSegments: { orderBy: { seqIndex: 'asc' } },
-        studyGuides: { select: { id: true }, take: 1 },
-        quizzes: { select: { id: true }, take: 1 },
-        conceptMaps: { select: { id: true }, take: 1 },
+        studyGuides: { select: { id: true }, orderBy: { createdAt: 'desc' }, take: 1 },
+        quizzes: { select: { id: true }, orderBy: { createdAt: 'desc' }, take: 1 },
+        conceptMaps: { select: { id: true }, orderBy: { updatedAt: 'desc' }, take: 1 },
       },
     });
 
@@ -227,7 +226,6 @@ lecturesRouter.post('/upload', upload.single('file'), async (req, res, next) => 
           file_url: req.file.path,
           mime_type: req.file.mimetype,
           model: config.aiModel,
-          callback_url: `http://localhost:${env.PORT}/api/lectures/${lecture.id}/webhook`,
         })
         .catch((err) => console.error('[AI Lecture Trigger Failed]', err));
     }
