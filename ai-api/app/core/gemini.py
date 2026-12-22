@@ -20,13 +20,22 @@ class GeminiResponseError(RuntimeError):
     """Gemini returned a response that could not be used by the app."""
 
 
+_cached_client: genai.Client | None = None
+_cached_client_key: tuple[str, int] | None = None
+
+
 def get_gemini_client() -> genai.Client:
+    global _cached_client, _cached_client_key
     if not settings.gemini_api_key:
         raise RuntimeError("GEMINI_API_KEY is not configured in ai-api/.env")
-    return genai.Client(
-        api_key=settings.gemini_api_key,
-        http_options=types.HttpOptions(timeout=settings.gemini_timeout_ms),
-    )
+    cache_key = (settings.gemini_api_key, settings.gemini_timeout_ms)
+    if _cached_client is None or _cached_client_key != cache_key:
+        _cached_client = genai.Client(
+            api_key=settings.gemini_api_key,
+            http_options=types.HttpOptions(timeout=settings.gemini_timeout_ms),
+        )
+        _cached_client_key = cache_key
+    return _cached_client
 
 
 def _is_retryable(exc: Exception) -> bool:

@@ -65,15 +65,37 @@ export interface ChatRespondRes {
   citations: string[];
 }
 
-async function postToAiApi<TReq, TRes>(path: string, body: TReq): Promise<TRes> {
-  const res = await fetch(`${env.AI_API_URL}${path}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Internal-Service-Key': env.INTERNAL_SERVICE_KEY,
-    },
-    body: JSON.stringify(body),
-  });
+const TRIGGER_TIMEOUT_MS = 15_000;
+const AI_REQUEST_TIMEOUT_MS = 120_000;
+
+async function postToAiApi<TReq, TRes>(
+  path: string,
+  body: TReq,
+  timeoutMs = AI_REQUEST_TIMEOUT_MS
+): Promise<TRes> {
+  let res: Response;
+  try {
+    res = await fetch(`${env.AI_API_URL}${path}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Internal-Service-Key': env.INTERNAL_SERVICE_KEY,
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (cause) {
+    const isTimeout =
+      cause instanceof Error && (cause.name === 'TimeoutError' || cause.name === 'AbortError');
+    const err = new Error(
+      isTimeout
+        ? `AI API ${path} timed out after ${Math.round(timeoutMs / 1000)}s`
+        : `AI API ${path} could not be reached`
+    ) as Error & { status?: number; cause?: unknown };
+    err.status = isTimeout ? 504 : 503;
+    err.cause = cause;
+    throw err;
+  }
 
   if (!res.ok) {
     const detail = await res.text().catch(() => res.statusText);
@@ -92,7 +114,12 @@ export const aiApiClient = {
     file_url: string;
     mime_type: string;
     model?: string;
-  }) => postToAiApi<typeof payload, { status: string; lecture_id: string }>('/ai/lectures/process', payload),
+  }) =>
+    postToAiApi<typeof payload, { status: string; lecture_id: string }>(
+      '/ai/lectures/process',
+      payload,
+      TRIGGER_TIMEOUT_MS
+    ),
 
   synthesizeNotes: (payload: { raw_notes: string; model?: string }) =>
     postToAiApi<typeof payload, SynthesizeNotesRes>('/ai/notes/synthesize', payload),

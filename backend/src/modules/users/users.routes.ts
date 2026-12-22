@@ -1,14 +1,14 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { AiCreativity, SubscriptionTier } from '@prisma/client';
+import { AiCreativity } from '@prisma/client';
 import { prisma } from '../../config/db.js';
+import { TIER_QUOTA_GB } from '../../lib/activity.js';
 
 export const usersRouter = Router();
 
 const updateProfileSchema = z.object({
-  name: z.string().min(2).max(100).optional(),
-  email: z.string().email().optional(),
-  tier: z.nativeEnum(SubscriptionTier).optional(),
+  name: z.string().trim().min(2).max(100).optional(),
+  email: z.string().trim().email().optional(),
 });
 
 const updateSettingsSchema = z.object({
@@ -16,12 +16,6 @@ const updateSettingsSchema = z.object({
   weeklyReport: z.boolean().optional(),
   aiCreativity: z.nativeEnum(AiCreativity).optional(),
 });
-
-const TIER_QUOTA_GB: Record<SubscriptionTier, number> = {
-  Free: 15,
-  Pro: 100,
-  Enterprise: 1000,
-};
 
 usersRouter.get('/me', async (req, res, next) => {
   try {
@@ -85,6 +79,7 @@ usersRouter.patch('/me', async (req, res, next) => {
       status: updated.status,
       joinedDate: updated.createdAt.toISOString().split('T')[0],
       storageUsedGB: Number((Number(updated.storageUsedBytes) / 1024 ** 3).toFixed(2)),
+      storageLimitGB: TIER_QUOTA_GB[updated.tier],
       lecturesCount: updated._count.lectures,
     });
   } catch (err) {

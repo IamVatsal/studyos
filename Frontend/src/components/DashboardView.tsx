@@ -70,9 +70,11 @@ export default function DashboardView({
     color: COLORS[i % COLORS.length]
   }));
 
-  // Format activity data for area chart
+  // Format activity data for area chart (parse YYYY-MM-DD in local time)
   const chartData = activityData.slice(-7).map(act => {
-    const day = new Date(act.date).toLocaleDateString([], { weekday: "short" });
+    const [y, m, d] = String(act.date).split("-").map(Number);
+    const dt = y && m && d ? new Date(y, m - 1, d) : new Date(act.date);
+    const day = dt.toLocaleDateString([], { weekday: "short" });
     return {
       day,
       "Study Mins": act.studyMinutes,
@@ -344,8 +346,8 @@ export default function DashboardView({
           </div>
 
           <div className="pt-4 border-t border-[#27272a] mt-4 flex justify-between text-xs text-[#71717a] font-semibold">
-            <span>Core Accuracy: 99.8%</span>
-            <span>Syntheses active</span>
+            <span>{stats.readyLectures} / {stats.totalLectures} ready</span>
+            <span>{recentActivities.length} recent events</span>
           </div>
         </div>
       </div>

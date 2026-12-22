@@ -24,26 +24,39 @@ import {
   Video
 } from "lucide-react";
 import { Lecture, Quiz, StudyGuide, ConceptMap, ChatMessage } from "../types";
+import Markdown from 'react-markdown'
 import { apiClient } from "../lib/apiClient";
 import {
   clientPointToConceptCanvas,
   formatQuizTimeLimit,
 } from "../lib/uiLogic";
 
+export type LectureDetailTab = "overview" | "transcript" | "guide" | "quiz" | "map" | "chat";
+
 interface LectureDetailsViewProps {
   lectureId: string;
+  initialTab?: LectureDetailTab;
   onBack: () => void;
   onNavigateTab: (tab: string) => void;
 }
 
+const DEFAULT_WELCOME_MSG: ChatMessage = {
+  id: "lc-1",
+  sender: "ai",
+  text: "Hello! I'm your AI tutor. Ask me anything about this lecture, its definitions, or exam topics!",
+  timestamp: "Just now",
+};
+
 export default function LectureDetailsView({
   lectureId,
+  initialTab = "overview",
   onBack,
   onNavigateTab
 }: LectureDetailsViewProps) {
   const [lecture, setLecture] = useState<Lecture | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"overview" | "transcript" | "guide" | "quiz" | "map" | "chat">("overview");
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<LectureDetailTab>(initialTab);
 
   // Sub-services states
   const [quiz, setQuiz] = useState<Quiz | null>(null);
@@ -61,6 +74,8 @@ export default function LectureDetailsView({
   const [quizTimer, setQuizTimer] = useState(300); // 5 mins
   const [isQuizFinished, setIsQuizFinished] = useState(false);
   const [quizScore, setQuizScore] = useState(0);
+  const quizSubmittedRef = useRef(false);
+  const quizStartTimeRef = useRef<number | null>(null);
 
   // Concept Map Drag & Drop state (SVG Based)
   const [draggedNodeId, setDraggedNodeId] = useState<string | null>(null);
@@ -72,31 +87,50 @@ export default function LectureDetailsView({
 
   // Lecture AI Chat specific states
   const [lectureThreadId, setLectureThreadId] = useState<string | null>(null);
-  const [lectureChat, setLectureChat] = useState<ChatMessage[]>([
-    { id: "lc-1", sender: "ai", text: "Hello! I'm your AI tutor. Ask me anything about this lecture, its definitions, or exam topics!", timestamp: "Just now" }
-  ]);
+  const [lectureChat, setLectureChat] = useState<ChatMessage[]>([DEFAULT_WELCOME_MSG]);
   const [chatInput, setChatInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
   const chatBottomRef = useRef<HTMLDivElement | null>(null);
 
-  // Load lecture assets
+  // Sync tab if caller changes initialTab or switches lecture
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [lectureId, initialTab]);
+
+  // Load lecture assets and reset per-lecture state on lectureId switch
   useEffect(() => {
     let cancelled = false;
 
     async function loadAllAssets() {
       setLoading(true);
+      setLoadError(null);
       setAssetError(null);
+      setLecture(null);
+      setQuiz(null);
+      setGuide(null);
+      setConceptMap(null);
+      setActiveQuizStarted(false);
+      setIsQuizFinished(false);
+      setQuizScore(0);
+      setUserAnswers([]);
+      setSelectedNodeId(null);
+      setIsEditingNode(false);
+      setLectureThreadId(null);
+      setLectureChat([DEFAULT_WELCOME_MSG]);
+      quizSubmittedRef.current = false;
+
       try {
         const lecData = await apiClient.lectures.get(lectureId);
         if (cancelled) return;
         if (lecData) {
           setLecture(lecData);
 
-          // Concurrent fetch of associated AI items
-          const [quizzes, guides, maps] = await Promise.all([
+          // Concurrent fetch of associated AI items and existing lecture chat thread
+          const [quizzes, guides, maps, threads] = await Promise.all([
             apiClient.quizzes.list(),
             apiClient.studyGuides.list(),
-            apiClient.conceptMaps.list()
+            apiClient.conceptMaps.list(),
+            apiClient.chat.listThreads(lectureId).catch(() => []),
           ]);
 
           if (cancelled) return;
@@ -105,19 +139,26 @@ export default function LectureDetailsView({
             id?: string
           ): T | undefined =>
             (id ? items.find((item) => item.id === id) : undefined) ??
-            items.find((item) => item.lectureId === lectureId) ??
-            (id ? items.find((item) => item.id === id) : undefined);
+            items.find((item) => item.lectureId === lectureId);
 
-          const foundQuiz = byLectureThenId(quizzes, lecData.quizId);
-          const foundGuide = byLectureThenId(guides, lecData.studyGuideId);
-          const foundMap = byLectureThenId(maps, lecData.conceptMapId);
+          setQuiz(byLectureThenId(quizzes, lecData.quizId) ?? null);
+          setGuide(byLectureThenId(guides, lecData.studyGuideId) ?? null);
+          setConceptMap(byLectureThenId(maps, lecData.conceptMapId) ?? null);
 
-          setQuiz(foundQuiz ?? null);
-          setGuide(foundGuide ?? null);
-          setConceptMap(foundMap ?? null);
+          if (threads.length > 0) {
+            const existingThreadId = threads[0].id;
+            setLectureThreadId(existingThreadId);
+            const history = await apiClient.chat.getMessages(existingThreadId).catch(() => []);
+            if (!cancelled && history.length > 0) {
+              setLectureChat(history);
+            }
+          }
         }
       } catch (err) {
-        console.error("Error loading lecture detail assets", err);
+        if (!cancelled) {
+          console.error("Error loading lecture detail assets", err);
+          setLoadError(err instanceof Error ? err.message : "Failed to load lecture details.");
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -182,27 +223,23 @@ export default function LectureDetailsView({
     }
   };
 
-  // Quiz Timer countdown
+  // Quiz Timer countdown (no state setter inside updater)
   useEffect(() => {
-    let timer: any;
-    if (activeQuizStarted && !isQuizFinished && quizTimer > 0) {
-      timer = setInterval(() => {
-        setQuizTimer((prev) => {
-          if (prev <= 1) {
-            setIsQuizFinished(true);
-            clearInterval(timer);
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
+    if (!activeQuizStarted || isQuizFinished) return;
+    if (quizTimer <= 0) {
+      setIsQuizFinished(true);
+      return;
     }
-    return () => clearInterval(timer);
+    const timer = window.setInterval(() => {
+      setQuizTimer((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
   }, [activeQuizStarted, isQuizFinished, quizTimer]);
 
   // Persist the score once when the quiz ends (including timer expiry).
   useEffect(() => {
-    if (!isQuizFinished || !quiz) return;
+    if (!isQuizFinished || !quiz || quizSubmittedRef.current) return;
+    quizSubmittedRef.current = true;
     calculateQuizScore();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isQuizFinished, quiz?.id]);
@@ -214,6 +251,8 @@ export default function LectureDetailsView({
 
   const handleStartQuiz = () => {
     if (!quiz) return;
+    quizSubmittedRef.current = false;
+    quizStartTimeRef.current = Date.now();
     setActiveQuizStarted(true);
     setCurrentQuestionIndex(0);
     setSelectedAnswerIndex(null);
@@ -250,17 +289,30 @@ export default function LectureDetailsView({
 
   const calculateQuizScore = (answers = userAnswers) => {
     if (!quiz || quiz.questions.length === 0) return;
+    const paddedAnswers = quiz.questions.map((_, idx) => answers[idx] ?? -1);
     let correct = 0;
     quiz.questions.forEach((q, idx) => {
-      if (answers[idx] === q.correctAnswerIndex) {
+      if (paddedAnswers[idx] === q.correctAnswerIndex) {
         correct += 1;
       }
     });
     const percentage = Math.round((correct / quiz.questions.length) * 100);
     setQuizScore(percentage);
 
-    // Save score back to backend
-    apiClient.quizzes.submitAttempt(quiz.id, { score: percentage, answers }).catch(console.error);
+    const timeTakenSeconds = quizStartTimeRef.current
+      ? Math.max(0, Math.round((Date.now() - quizStartTimeRef.current) / 1000))
+      : 0;
+
+    // Save attempt to backend (server grades from answers)
+    apiClient.quizzes
+      .submitAttempt(quiz.id, { answers: paddedAnswers, timeTakenSeconds })
+      .then((res) => {
+        setQuizScore(res.score);
+        setQuiz((prev) => (prev ? { ...prev, highScore: res.highScore } : prev));
+      })
+      .catch((err) => {
+        setAssetError(err instanceof Error ? err.message : "Could not save quiz attempt.");
+      });
   };
 
   // Lecture-scoped RAG chat wired to backend /api/chat/threads
@@ -303,7 +355,7 @@ export default function LectureDetailsView({
       setLectureChat(prev => [...prev, {
         id: `lc-err-${Date.now()}`,
         sender: "ai",
-        text: "Could not reach the AI Tutor. Ensure both backend/ and ai-api/ are running with a valid GEMINI_API_KEY.",
+        text: "Could not reach the AI Tutor.", //  Ensure both backend/ and ai-api/ are running with a valid GEMINI_API_KEY.
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       }]);
     } finally {
@@ -382,8 +434,11 @@ export default function LectureDetailsView({
 
   if (!lecture) {
     return (
-      <div className="py-12 text-center text-gray-500">
-        Lecture not found. <button onClick={onBack} className="text-purple-400 font-bold underline">Back to list</button>
+      <div className="py-12 text-center text-gray-400 space-y-2">
+        <p>{loadError || "Lecture not found."}</p>
+        <button onClick={onBack} className="text-purple-400 font-bold underline cursor-pointer">
+          Back to list
+        </button>
       </div>
     );
   }
@@ -415,7 +470,7 @@ export default function LectureDetailsView({
           <div className="flex flex-wrap items-center gap-4 text-xs text-[#a1a1aa] font-semibold">
             <span className="flex items-center gap-1.5"><User className="w-4 h-4 text-[#71717a]" /> {lecture.professor}</span>
             <span className="flex items-center gap-1.5"><Clock className="w-4 h-4 text-[#71717a]" /> {lecture.duration}</span>
-            <span className="flex items-center gap-1.5"><BookOpen className="w-4 h-4 text-[#71717a]" /> 12 Study Sections</span>
+            <span className="flex items-center gap-1.5"><BookOpen className="w-4 h-4 text-[#71717a]" /> {lecture.transcript?.length || lecture.keyTopics?.length || 0} Study Sections</span>
           </div>
           {lecture.status === "Failed" && (
             <div className="inline-flex items-center gap-2 rounded-xl border border-red-500/25 bg-red-950/30 px-3 py-2 text-xs font-semibold text-red-300">
@@ -568,6 +623,13 @@ export default function LectureDetailsView({
                 {guide ? "Regenerate Study Guide" : "Generate Study Guide"}
               </button>
             </div>
+            {lecture.status !== "Ready" && (
+              <div className="text-xs text-[#a1a1aa] font-semibold">
+                {lecture.status === "Failed"
+                  ? "AI ingestion failed for this lecture. Generate buttons are disabled until the material is re-uploaded."
+                  : "AI ingestion is still running. Generate buttons will unlock when processing completes."}
+              </div>
+            )}
             {!guide ? (
               <div className="text-center text-gray-500 py-12">No study guide generated for this topic yet.</div>
             ) : (
@@ -577,14 +639,7 @@ export default function LectureDetailsView({
                   <span className="text-xs font-mono text-gray-500">Last updated: {guide.lastUpdated}</span>
                 </div>
 
-                {lecture.status !== "Ready" && (
-              <div className="text-xs text-[#a1a1aa] font-semibold">
-                {lecture.status === "Failed"
-                  ? "AI ingestion failed for this lecture. Generate buttons are disabled until the material is re-uploaded."
-                  : "AI ingestion is still running. Generate buttons will unlock when processing completes."}
-              </div>
-            )}
-            {guide.chapters.map((ch) => (
+                {guide.chapters.map((ch) => (
                   <div key={ch.id} className="space-y-4 bg-gray-950/10 p-5 rounded-2xl border border-gray-850">
                     <h3 className="text-sm font-bold text-gray-100 border-b border-gray-800 pb-1.5">{ch.title}</h3>
                     <p className="text-xs text-gray-400 leading-relaxed">{ch.content}</p>
@@ -599,8 +654,14 @@ export default function LectureDetailsView({
 
                       <div className="space-y-2">
                         <span className="text-[10px] uppercase font-bold text-purple-300 tracking-wider">Illustrative Examples</span>
-                        <div className="p-3 bg-gray-900/60 border border-gray-850 rounded-xl text-xs text-gray-400 italic">
-                          {ch.examples[0]}
+                        <div className="space-y-2">
+                          {ch.examples.length > 0 ? ch.examples.map((ex, idx) => (
+                            <div key={idx} className="p-3 bg-gray-900/60 border border-gray-850 rounded-xl text-xs text-gray-400 italic">
+                              {ex}
+                            </div>
+                          )) : (
+                            <div className="p-3 bg-gray-900/60 border border-gray-850 rounded-xl text-xs text-gray-500 italic">No examples provided.</div>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -608,16 +669,28 @@ export default function LectureDetailsView({
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-gray-900">
                       <div className="space-y-2">
                         <span className="text-[10px] uppercase font-bold text-red-400 tracking-wider">Common Student Mistakes</span>
-                        <div className="p-3 bg-red-950/10 border border-red-500/10 rounded-xl text-xs text-red-300 leading-relaxed">
-                          {ch.commonMistakes[0]}
+                        <div className="space-y-2">
+                          {ch.commonMistakes.length > 0 ? ch.commonMistakes.map((mistake, idx) => (
+                            <div key={idx} className="p-3 bg-red-950/10 border border-red-500/10 rounded-xl text-xs text-red-300 leading-relaxed">
+                              {mistake}
+                            </div>
+                          )) : (
+                            <div className="p-3 bg-red-950/10 border border-red-500/10 rounded-xl text-xs text-gray-500">None listed.</div>
+                          )}
                         </div>
                       </div>
 
                       <div className="space-y-2">
                         <span className="text-[10px] uppercase font-bold text-emerald-400 tracking-wider">Mock Viva/Oral Exam Questions</span>
-                        <div className="p-3 bg-emerald-950/10 border border-emerald-500/10 rounded-xl space-y-1">
-                          <div className="text-xs font-bold text-emerald-300">Q: {ch.vivaQuestions[0]?.question}</div>
-                          <div className="text-[11px] text-gray-400">A: {ch.vivaQuestions[0]?.answer}</div>
+                        <div className="space-y-2">
+                          {ch.vivaQuestions.length > 0 ? ch.vivaQuestions.map((viva, idx) => (
+                            <div key={idx} className="p-3 bg-emerald-950/10 border border-emerald-500/10 rounded-xl space-y-1">
+                              <div className="text-xs font-bold text-emerald-300">Q: {viva.question}</div>
+                              <div className="text-[11px] text-gray-400">A: {viva.answer}</div>
+                            </div>
+                          )) : (
+                            <div className="p-3 bg-emerald-950/10 border border-emerald-500/10 rounded-xl text-xs text-gray-500">None listed.</div>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -663,7 +736,7 @@ export default function LectureDetailsView({
                   </div>
                   <div>
                     <span className="text-[10px] uppercase font-bold text-gray-500">Record Score</span>
-                    <h4 className="text-sm font-bold text-gray-200 mt-0.5">{quiz.highScore ? `${quiz.highScore}% High` : "No attempts"}</h4>
+                    <h4 className="text-sm font-bold text-gray-200 mt-0.5">{quiz.highScore !== undefined ? `${quiz.highScore}% High` : "No attempts"}</h4>
                   </div>
                 </div>
 
@@ -691,28 +764,17 @@ export default function LectureDetailsView({
                   </p>
                 </div>
 
-                {/* Score breakdown leaderboard */}
-                <div className="w-full bg-gray-900/40 border border-gray-850 rounded-2xl p-4 text-left">
-                  <span className="text-[10px] uppercase font-extrabold tracking-widest text-gray-500 block mb-2">Simulated Class Leaderboard</span>
-                  <div className="space-y-2">
-                    {[
-                      { name: "Elena Rostova", score: "100%", rank: "🥇" },
-                      { name: "You (Scholar User)", score: `${quizScore}%`, rank: "🥈", active: true },
-                      { name: "Marcus Vance", score: "80%", rank: "🥉" }
-                    ].map((row, i) => (
-                      <div
-                        key={i}
-                        className={`p-2 rounded-xl text-xs flex justify-between items-center ${
-                          row.active ? "bg-purple-950/35 border border-purple-500/20 text-purple-300 font-bold" : "text-gray-400"
-                        }`}
-                      >
-                        <div className="flex items-center gap-2">
-                          <span>{row.rank}</span>
-                          <span>{row.name}</span>
-                        </div>
-                        <span className="font-mono">{row.score}</span>
-                      </div>
-                    ))}
+                {/* Attempt summary card */}
+                <div className="w-full bg-gray-900/40 border border-gray-850 rounded-2xl p-4 grid grid-cols-2 gap-3 text-left">
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-gray-500 block">This Attempt</span>
+                    <span className="text-sm font-bold text-purple-300 font-mono">{quizScore}%</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-gray-500 block">Best Score</span>
+                    <span className="text-sm font-bold text-emerald-400 font-mono">
+                      {quiz.highScore !== undefined ? `${Math.max(quiz.highScore, quizScore)}%` : `${quizScore}%`}
+                    </span>
                   </div>
                 </div>
 
@@ -1077,7 +1139,7 @@ export default function LectureDetailsView({
                       ? "bg-purple-950/20 border border-purple-500/30 text-purple-200 rounded-tr-none text-left"
                       : "bg-[#111422]/65 border border-purple-950/50 text-gray-300 rounded-tl-none text-left"
                   }`}>
-                    <p className="whitespace-pre-line">{msg.text}</p>
+                    <p className=" "><Markdown>{msg.text}</Markdown></p>
                     {msg.sender === "ai" && msg.citations && msg.citations.length > 0 && (
                       <div className="flex flex-wrap gap-1.5 pt-1">
                         {msg.citations.map((citation, idx) => (

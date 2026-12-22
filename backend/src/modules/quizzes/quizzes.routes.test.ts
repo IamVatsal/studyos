@@ -128,21 +128,21 @@ describe('quiz routes', () => {
     }
   });
 
-  it('rejects scores above 100 and missing quizzes', async () => {
+  it('rejects score-only spoofing payloads and missing quizzes', async () => {
     state.overrides.quiz.findFirst = async () => null;
     const server = await listen(app);
     try {
-      const tooHigh = await fetch(`${server.url}/api/quizzes/q1/attempts`, {
+      const spoofed = await fetch(`${server.url}/api/quizzes/q1/attempts`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ score: 101 }),
+        body: JSON.stringify({ score: 100 }),
       });
-      expect(tooHigh.status).toBe(400);
+      expect(spoofed.status).toBe(400);
 
       const missing = await fetch(`${server.url}/api/quizzes/missing/attempts`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ answers: [0] }),
       });
       expect(missing.status).toBe(404);
     } finally {
@@ -156,6 +156,7 @@ describe('quiz routes', () => {
       title: 'Neural Networks',
       subjectId: 's1',
       subject: { name: 'AI' },
+      status: 'Ready',
       summary: 'fallback summary',
       transcriptSegments: [{ text: 'Backpropagation' }, { text: 'Chain rule' }],
     });

@@ -75,6 +75,7 @@ describe('auth routes', () => {
           name: 'New Student',
           email: 'NEW@University.edu',
           password: 'student123',
+          tier: 'Enterprise',
         }),
       });
       expect(res.status).toBe(201);

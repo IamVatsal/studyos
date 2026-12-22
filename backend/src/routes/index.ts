@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { UserRole } from '@prisma/client';
+import { prisma } from '../config/db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { authRouter } from '../modules/auth/auth.routes.js';
 import { usersRouter } from '../modules/users/users.routes.js';
@@ -17,8 +18,24 @@ import { adminRouter } from '../modules/admin/admin.routes.js';
 
 export const apiRouter = Router();
 
-apiRouter.get('/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'studyos-backend', timestamp: new Date().toISOString() });
+apiRouter.get('/health', async (_req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({
+      status: 'ok',
+      service: 'studyos-backend',
+      database: 'connected',
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.error('[Health Check Failed]', err);
+    res.status(503).json({
+      status: 'degraded',
+      service: 'studyos-backend',
+      database: 'disconnected',
+      timestamp: new Date().toISOString(),
+    });
+  }
 });
 
 apiRouter.use('/auth', authRouter);

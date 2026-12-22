@@ -59,6 +59,7 @@ const lecture = {
   title: 'Neural Networks',
   subjectId: 's1',
   subject: { name: 'AI' },
+  status: 'Ready',
   summary: 'fallback',
   transcriptSegments: [
     { speaker: 'Dr. Turing', timestampLabel: '02:10', text: 'Backpropagation' },

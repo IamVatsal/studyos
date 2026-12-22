@@ -19,14 +19,19 @@ import {
   ChevronRight,
   FolderPlus,
   ArrowRight,
-  AlertCircle
+  AlertCircle,
+  Trash2
 } from "lucide-react";
 import { Lecture, Subject } from "../types";
+
+const ACCEPTED_EXTS = [".mp3", ".mp4", ".wav", ".m4a", ".pdf", ".txt", ".md"];
 
 interface LecturesViewProps {
   lectures: Lecture[];
   subjects: Subject[];
   onUploadLecture: (title: string, subjectId: string, duration: string, professor: string, file?: File | null) => Promise<any>;
+  onDeleteLecture?: (id: string) => Promise<void>;
+  onCreateSubject?: (name: string) => Promise<void>;
   onSelectLecture: (id: string) => void;
 }
 
@@ -34,6 +39,8 @@ export default function LecturesView({
   lectures,
   subjects,
   onUploadLecture,
+  onDeleteLecture,
+  onCreateSubject,
   onSelectLecture
 }: LecturesViewProps) {
   const [search, setSearch] = useState("");
@@ -41,6 +48,9 @@ export default function LecturesView({
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [showUploadModal, setShowUploadModal] = useState(false);
+  const [newSubjectName, setNewSubjectName] = useState("");
+  const [showNewSubject, setShowNewSubject] = useState(false);
+  const [actionError, setActionError] = useState("");
 
   // Upload state
   const [uploadTitle, setUploadTitle] = useState("");
@@ -219,7 +229,54 @@ export default function LecturesView({
               {sub.name}
             </button>
           ))}
+          {onCreateSubject && (
+            showNewSubject ? (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const trimmed = newSubjectName.trim();
+                  if (!trimmed) return;
+                  setActionError("");
+                  try {
+                    await onCreateSubject(trimmed);
+                    setNewSubjectName("");
+                    setShowNewSubject(false);
+                  } catch (err) {
+                    setActionError(err instanceof Error ? err.message : "Could not create subject.");
+                  }
+                }}
+                className="flex items-center gap-1.5 shrink-0"
+              >
+                <input
+                  type="text"
+                  value={newSubjectName}
+                  onChange={(e) => setNewSubjectName(e.target.value)}
+                  placeholder="Subject name"
+                  className="px-2.5 py-1 rounded-lg bg-[#27272a]/50 border border-[#27272a] text-xs text-white focus:outline-none focus:border-indigo-500"
+                />
+                <button type="submit" className="px-2.5 py-1 rounded-lg bg-indigo-600 text-xs font-bold text-white cursor-pointer">
+                  Add
+                </button>
+                <button type="button" onClick={() => setShowNewSubject(false)} className="px-2 py-1 text-xs text-[#71717a] cursor-pointer">
+                  Cancel
+                </button>
+              </form>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowNewSubject(true)}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 border border-dashed border-[#3f3f46] text-[#a1a1aa] hover:text-white hover:border-indigo-500/50 cursor-pointer flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" /> New Subject
+              </button>
+            )
+          )}
         </div>
+        {actionError && (
+          <div className="p-2.5 rounded-xl bg-red-950/30 border border-red-500/30 text-xs text-red-300">
+            {actionError}
+          </div>
+        )}
       </div>
 
       {/* Main Lectures Listing */}
@@ -297,16 +354,48 @@ export default function LecturesView({
                     <span className="flex items-center gap-1 text-red-400 font-semibold">
                       <AlertCircle className="w-3.5 h-3.5" /> Processing failed
                     </span>
-                    <span className="text-[10px] text-red-300/80 font-mono">Re-upload to retry</span>
+                    {onDeleteLecture ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteLecture(lec.id).catch((err) =>
+                            setActionError(err instanceof Error ? err.message : "Could not delete lecture.")
+                          );
+                        }}
+                        className="text-[10px] text-red-300 hover:text-red-200 flex items-center gap-1 font-mono cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" /> Delete
+                      </button>
+                    ) : (
+                      <span className="text-[10px] text-red-300/80 font-mono">Re-upload to retry</span>
+                    )}
                   </div>
                 ) : (
                   <div className="pt-2 border-t border-[#27272a] flex justify-between items-center text-xs">
                     <span className="flex items-center gap-1 text-emerald-400 font-semibold">
                       <Sparkles className="w-3.5 h-3.5" /> AI Ready
                     </span>
-                    <span className="text-indigo-400 font-bold flex items-center gap-0.5 group-hover:translate-x-0.5 transition-transform font-mono">
-                      Study Room <ChevronRight className="w-4 h-4" />
-                    </span>
+                    <div className="flex items-center gap-2">
+                      {onDeleteLecture && (
+                        <button
+                          type="button"
+                          title="Delete lecture"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteLecture(lec.id).catch((err) =>
+                              setActionError(err instanceof Error ? err.message : "Could not delete lecture.")
+                            );
+                          }}
+                          className="p-1 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <span className="text-indigo-400 font-bold flex items-center gap-0.5 group-hover:translate-x-0.5 transition-transform font-mono">
+                        Study Room <ChevronRight className="w-4 h-4" />
+                      </span>
+                    </div>
                   </div>
                 )}
               </div>
@@ -368,10 +457,27 @@ export default function LecturesView({
                     <span>Processing failed</span>
                   </div>
                 ) : (
-                  <div className="flex items-center gap-1 text-xs font-bold text-indigo-400">
-                    <span>Study Room</span>
-                    <ChevronRight className="w-4 h-4" />
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1 text-xs font-bold text-indigo-400">
+                      <span>Study Room</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </div>
                   </div>
+                )}
+                {onDeleteLecture && (
+                  <button
+                    type="button"
+                    title="Delete lecture"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDeleteLecture(lec.id).catch((err) =>
+                        setActionError(err instanceof Error ? err.message : "Could not delete lecture.")
+                      );
+                    }}
+                    className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 )}
               </div>
             </div>
@@ -487,6 +593,17 @@ export default function LecturesView({
                   </div>
                 </div>
 
+                <div>
+                  <label className="block text-xs font-semibold text-[#a1a1aa] mb-1.5">Duration (MM:SS, optional)</label>
+                  <input
+                    type="text"
+                    value={uploadDuration}
+                    onChange={(e) => setUploadDuration(e.target.value)}
+                    placeholder="e.g. 45:00"
+                    className="w-full px-3.5 py-2.5 bg-[#27272a]/30 border border-[#27272a] focus:border-indigo-500 rounded-xl text-sm placeholder:text-[#71717a] text-[#fafafa] focus:outline-none transition-colors"
+                  />
+                </div>
+
                 {/* Real File Picker & Drag-and-Drop Area */}
                 <div
                   onClick={() => fileInputRef.current?.click()}
@@ -495,6 +612,12 @@ export default function LecturesView({
                     e.preventDefault();
                     const dropped = e.dataTransfer.files?.[0];
                     if (dropped) {
+                      const ext = dropped.name.includes(".") ? dropped.name.slice(dropped.name.lastIndexOf(".")).toLowerCase() : "";
+                      if (!ACCEPTED_EXTS.includes(ext)) {
+                        setUploadError(`Unsupported file type "${ext || "unknown"}". Allowed: ${ACCEPTED_EXTS.join(", ")}`);
+                        return;
+                      }
+                      setUploadError("");
                       setSelectedFile(dropped);
                       if (!uploadTitle.trim()) {
                         setUploadTitle(dropped.name.replace(/\.[^.]+$/, ""));
@@ -527,7 +650,7 @@ export default function LecturesView({
                   ) : (
                     <>
                       <span className="text-xs font-semibold text-[#a1a1aa] block">Click or drag & drop audio, video, PDF, or text notes</span>
-                      <span className="text-[10px] text-[#71717a] mt-0.5 block font-mono">Accepts .mp3, .mp4, .wav, .pdf, .txt, .md (optional)</span>
+                      <span className="text-[10px] text-[#71717a] mt-0.5 block font-mono">Accepts .mp3, .mp4, .wav, .m4a, .pdf, .txt, .md (optional)</span>
                     </>
                   )}
                 </div>

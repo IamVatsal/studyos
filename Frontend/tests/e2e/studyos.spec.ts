@@ -13,7 +13,7 @@ test.describe('StudyOS landing page', () => {
     await expect(page.getByRole('button', { name: /view demo workspace/i })).toBeVisible();
 
     await page.getByRole('button', { name: /get started free/i }).click();
-    await expect(page.getByRole('button', { name: /create account|sign up/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /create (student )?account|sign up/i })).toBeVisible();
 
     expect(consoleErrors).toEqual([]);
   });

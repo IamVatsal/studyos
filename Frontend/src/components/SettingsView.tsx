@@ -4,47 +4,61 @@
  */
 
 import React, { useEffect, useState } from "react";
-import { Settings, User, Sliders, Bell, Sparkles, HardDrive, AlertTriangle, RefreshCw } from "lucide-react";
+import { User, Bell, Sparkles, HardDrive, LogOut } from "lucide-react";
 import { apiClient } from "../lib/apiClient";
+import type { User as UserType } from "../types";
 
 interface SettingsViewProps {
-  userProfile: any;
-  onUpdateProfile: (p: any) => Promise<void> | void;
+  userProfile: UserType;
+  onUpdateProfile: (p: { name: string; email: string }) => Promise<void> | void;
   onResetDatabase: () => void;
 }
 
 export default function SettingsView({ userProfile, onUpdateProfile, onResetDatabase }: SettingsViewProps) {
   const [name, setName] = useState(userProfile.name);
   const [email, setEmail] = useState(userProfile.email);
-  const [plan, setPlan] = useState(userProfile.plan);
 
   const [emailNotif, setEmailNotif] = useState(true);
   const [weeklyReport, setWeeklyReport] = useState(true);
   const [aiCreativity, setAiCreativity] = useState<"concise" | "elaborate" | "interactive">("concise");
+  const [storageUsedGB, setStorageUsedGB] = useState<number>(userProfile.storageUsedGB ?? 0);
+  const [storageLimitGB, setStorageLimitGB] = useState<number>(userProfile.storageLimitGB ?? 15);
 
   const [saving, setSaving] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+
+  useEffect(() => {
+    setName(userProfile.name);
+    setEmail(userProfile.email);
+  }, [userProfile.name, userProfile.email]);
 
   useEffect(() => {
     apiClient.users
       .getProfile()
       .then((profile) => {
+        setStorageUsedGB(profile.storageUsedGB);
+        setStorageLimitGB(profile.storageLimitGB);
         if (profile.settings) {
           setEmailNotif(profile.settings.emailNotifications);
           setWeeklyReport(profile.settings.weeklyReport);
           setAiCreativity(profile.settings.aiCreativity);
         }
       })
-      .catch(console.error);
+      .catch((err) => {
+        console.error(err);
+        setErrorMsg(err instanceof Error ? err.message : "Could not load account settings.");
+      });
   }, []);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setSuccessMsg("");
+    setErrorMsg("");
 
     try {
-      await onUpdateProfile({ name, email, plan });
+      await onUpdateProfile({ name: name.trim(), email: email.trim() });
       await apiClient.users.updateSettings({
         emailNotifications: emailNotif,
         weeklyReport,
@@ -52,11 +66,13 @@ export default function SettingsView({ userProfile, onUpdateProfile, onResetData
       });
       setSuccessMsg("Settings updated successfully!");
     } catch (err) {
-      setSuccessMsg(err instanceof Error ? err.message : "Failed to update settings.");
+      setErrorMsg(err instanceof Error ? err.message : "Failed to update settings.");
     } finally {
       setSaving(false);
     }
   };
+
+  const storagePercent = storageLimitGB > 0 ? Math.min(100, Math.round((storageUsedGB / storageLimitGB) * 100)) : 0;
 
   return (
     <div className="max-w-3xl mx-auto space-y-6 text-left">
@@ -69,6 +85,11 @@ export default function SettingsView({ userProfile, onUpdateProfile, onResetData
       {successMsg && (
         <div className="p-3 bg-emerald-950/45 border border-emerald-500/30 text-emerald-300 text-xs rounded-xl flex items-center gap-2 font-mono">
           <span>{successMsg}</span>
+        </div>
+      )}
+      {errorMsg && (
+        <div className="p-3 bg-red-950/45 border border-red-500/30 text-red-300 text-xs rounded-xl flex items-center gap-2 font-mono">
+          <span>{errorMsg}</span>
         </div>
       )}
 
@@ -100,30 +121,42 @@ export default function SettingsView({ userProfile, onUpdateProfile, onResetData
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-[#a1a1aa] mb-1.5 font-mono">Subscription Tier</label>
-            <div className="grid grid-cols-3 gap-3">
-              {["Free", "Pro", "Enterprise"].map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setPlan(t)}
-                  className={`p-3 rounded-xl border text-center text-xs font-bold transition-all cursor-pointer ${
-                    plan === t
-                      ? "bg-indigo-500/10 border-indigo-500/45 text-indigo-400"
-                      : "bg-[#27272a]/30 border border-[#27272a] text-[#71717a] hover:border-[#27272a]/80"
-                  }`}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
+          <div className="flex items-center justify-between p-3 rounded-xl bg-[#27272a]/20 border border-[#27272a] text-xs">
+            <span className="text-[#a1a1aa] font-mono">Subscription Tier</span>
+            <span className="px-2.5 py-1 rounded-lg bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 font-bold">
+              {userProfile.tier} (Managed by Admin)
+            </span>
+          </div>
+
+          <div className="pt-2 space-y-2 border-t border-[#27272a]/60">
+            <h4 className="text-xs font-bold text-[#fafafa] flex items-center gap-1.5 font-mono">
+              <Bell className="w-3.5 h-3.5 text-indigo-400" /> Notification Preferences
+            </h4>
+            <label className="flex items-center justify-between text-xs text-[#a1a1aa] cursor-pointer">
+              <span>Email Notifications</span>
+              <input
+                type="checkbox"
+                checked={emailNotif}
+                onChange={(e) => setEmailNotif(e.target.checked)}
+                className="accent-indigo-500 w-4 h-4"
+              />
+            </label>
+            <label className="flex items-center justify-between text-xs text-[#a1a1aa] cursor-pointer">
+              <span>Weekly Study Report</span>
+              <input
+                type="checkbox"
+                checked={weeklyReport}
+                onChange={(e) => setWeeklyReport(e.target.checked)}
+                className="accent-indigo-500 w-4 h-4"
+              />
+            </label>
           </div>
 
           <div className="flex justify-end pt-2">
             <button
               type="submit"
-              className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs px-5 py-2.5 rounded-xl transition-all shadow-md cursor-pointer font-mono"
+              disabled={saving}
+              className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs px-5 py-2.5 rounded-xl transition-all shadow-md cursor-pointer font-mono disabled:opacity-50"
             >
               {saving ? "Saving Changes..." : "Save Profile Details"}
             </button>
@@ -139,7 +172,7 @@ export default function SettingsView({ userProfile, onUpdateProfile, onResetData
 
         <div className="space-y-3">
           <span className="text-xs text-[#a1a1aa] block mb-1">Set the detail density and formatting layout for your custom study room tutor replies:</span>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {[
               { id: "concise", label: "Concise Summarized", desc: "Short review cards" },
               { id: "elaborate", label: "Heavy Academic", desc: "Formulas and math steps" },
@@ -148,10 +181,19 @@ export default function SettingsView({ userProfile, onUpdateProfile, onResetData
               <button
                 key={pref.id}
                 type="button"
-                onClick={() => {
+                onClick={async () => {
+                  const prev = aiCreativity;
                   const next = pref.id as "concise" | "elaborate" | "interactive";
                   setAiCreativity(next);
-                  apiClient.users.updateSettings({ aiCreativity: next }).catch(console.error);
+                  setErrorMsg("");
+                  setSuccessMsg("");
+                  try {
+                    await apiClient.users.updateSettings({ aiCreativity: next });
+                    setSuccessMsg(`AI tutor style updated to ${pref.label}.`);
+                  } catch (err) {
+                    setAiCreativity(prev);
+                    setErrorMsg(err instanceof Error ? err.message : "Failed to update AI tutor style.");
+                  }
                 }}
                 className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
                   aiCreativity === pref.id
@@ -176,36 +218,39 @@ export default function SettingsView({ userProfile, onUpdateProfile, onResetData
         <div className="space-y-3">
           <div className="flex justify-between items-center text-xs">
             <span className="text-[#a1a1aa] font-semibold">Study Locker Allocation</span>
-            <span className="text-[#fafafa] font-bold font-mono">1.2 GB / 15 GB Used</span>
+            <span className="text-[#fafafa] font-bold font-mono">{storageUsedGB.toFixed(2)} GB / {storageLimitGB} GB Used</span>
           </div>
           <div className="h-2 w-full bg-[#27272a] rounded-full overflow-hidden">
-            <div className="h-full w-[8%] bg-gradient-to-r from-blue-500 to-indigo-500 rounded-full" />
+            <div
+              className="h-full bg-gradient-to-r from-blue-500 to-indigo-500 rounded-full transition-all"
+              style={{ width: `${storagePercent}%` }}
+            />
           </div>
           <p className="text-[10px] text-[#71717a] leading-relaxed font-mono">
-            Your audio transcribing records and textbook chapters occupy 8% of your overall free tier limits. Upgrade to Enterprise for unlimited space allocations.
+            Your uploaded materials occupy {storagePercent}% of your {userProfile.tier} tier allocation ({storageLimitGB} GB).
           </p>
         </div>
       </div>
 
-      {/* Danger Zone */}
+      {/* Session Sign Out */}
       <div className="bg-red-950/10 border border-red-500/25 rounded-2xl p-6 space-y-4">
         <h3 className="text-sm font-bold text-red-400 border-b border-red-500/20 pb-2 flex items-center gap-2 font-display">
-          <AlertTriangle className="w-4 h-4" /> Hard Reset Danger Zone
+          <LogOut className="w-4 h-4" /> Session Controls
         </h3>
 
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 text-xs">
           <div>
-            <h4 className="font-bold text-[#fafafa] font-display">Reset Local Mock Database</h4>
+            <h4 className="font-bold text-[#fafafa] font-display">Sign Out of StudyOS</h4>
             <p className="text-[#a1a1aa] mt-1 leading-relaxed">
-              Wipes all custom uploads, quiz scorecard records, and AI chat histories, reloading original seed workspace materials.
+              Clears your local session token from this browser. Your database records remain safely preserved.
             </p>
           </div>
           <button
             type="button"
             onClick={onResetDatabase}
-            className="px-4 py-2.5 bg-red-950/30 hover:bg-red-950/50 text-red-400 border border-red-500/20 rounded-xl font-bold flex items-center gap-2 transition-colors cursor-pointer font-mono"
+            className="px-4 py-2.5 bg-red-950/30 hover:bg-red-950/50 text-red-400 border border-red-500/20 rounded-xl font-bold flex items-center gap-2 transition-colors cursor-pointer font-mono shrink-0"
           >
-            <RefreshCw className="w-3.5 h-3.5" /> Reset Database State
+            <LogOut className="w-3.5 h-3.5" /> Sign Out
           </button>
         </div>
       </div>

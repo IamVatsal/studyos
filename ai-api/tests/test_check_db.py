@@ -134,6 +134,13 @@ async def test_live_postgres_connection_when_available():
     if not dsn:
         pytest.skip('backend/.env has no DATABASE_URL')
 
+    from urllib.parse import urlparse
+    parsed = urlparse(dsn.split('?')[0])
+    host = parsed.hostname or 'localhost'
+    port = parsed.port or 5439
+    if not check_db.check_tcp(host, port):
+        pytest.skip(f'Postgres is not listening on {host}:{port}')
+
     try:
         code = await check_db.test_postgres(dsn)
     except Exception as exc:

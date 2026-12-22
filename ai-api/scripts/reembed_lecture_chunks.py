@@ -10,6 +10,7 @@ import argparse
 import asyncio
 import logging
 
+from app.core.config import settings
 from app.core.gemini import EMBEDDING_DIMENSIONS, embed_text
 from app.db.pool import close_db_pool, init_db_pool
 
@@ -80,7 +81,7 @@ async def run(batch_size: int = 16) -> int:
             return 0
         vectors = await embed_chunks(rows, batch_size)
         written = await write_vectors(pool, vectors)
-        logger.info("Re-embedded %d lecture chunks with %s.", written, "gemini-embedding-2")
+        logger.info("Re-embedded %d lecture chunks with %s.", written, settings.embedding_model)
         return written
     finally:
         await close_db_pool()

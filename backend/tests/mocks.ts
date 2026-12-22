@@ -10,11 +10,19 @@ export function createPrismaState(initial: PrismaOverrides = {}) {
   const calls: PrismaCall[] = [];
   const overrides: PrismaOverrides = initial;
 
-  const prisma = new Proxy(
+  const prisma: Record<string, unknown> = new Proxy(
     {},
     {
-      get: (_target, model) =>
-        new Proxy(
+      get: (_target, model) => {
+        if (model === '$transaction') {
+          return (cbOrArray: unknown) => {
+            if (typeof cbOrArray === 'function') {
+              return (cbOrArray as (tx: Record<string, unknown>) => unknown)(prisma);
+            }
+            return Promise.all(cbOrArray as Promise<unknown>[]);
+          };
+        }
+        return new Proxy(
           {},
           {
             get: (_modelTarget, method) =>
@@ -26,7 +34,8 @@ export function createPrismaState(initial: PrismaOverrides = {}) {
                 return fn ? fn(...args) : Promise.resolve(undefined);
               },
           },
-        ),
+        );
+      },
     },
   );
 

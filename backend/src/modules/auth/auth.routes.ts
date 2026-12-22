@@ -5,15 +5,15 @@ import { z } from 'zod';
 import { SubscriptionTier, UserRole, UserStatus } from '@prisma/client';
 import { prisma } from '../../config/db.js';
 import { env } from '../../config/env.js';
+import { TIER_QUOTA_GB } from '../../lib/activity.js';
 import { requireAuth } from '../../middleware/auth.js';
 
 export const authRouter = Router();
 
 const registerSchema = z.object({
-  name: z.string().min(2).max(100),
-  email: z.string().email(),
+  name: z.string().trim().min(2).max(100),
+  email: z.string().trim().email(),
   password: z.string().min(6).max(128),
-  tier: z.nativeEnum(SubscriptionTier).default(SubscriptionTier.Free),
 });
 
 const loginSchema = z.object({
@@ -42,6 +42,7 @@ function formatUserResponse(user: {
     status: user.status,
     joinedDate: user.createdAt.toISOString().split('T')[0],
     storageUsedGB: Number((Number(user.storageUsedBytes) / 1024 ** 3).toFixed(2)),
+    storageLimitGB: TIER_QUOTA_GB[user.tier],
     lecturesCount: user._count?.lectures ?? 0,
   };
 }
@@ -71,7 +72,7 @@ authRouter.post('/register', async (req, res, next) => {
         email,
         passwordHash,
         role: UserRole.Student,
-        tier: body.tier,
+        tier: SubscriptionTier.Free,
         settings: { create: {} },
       },
       include: { _count: { select: { lectures: true } } },

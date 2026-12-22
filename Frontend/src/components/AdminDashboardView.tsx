@@ -31,6 +31,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({ currentU
 
   // Study Materials Moderation State
   const [materials, setMaterials] = useState<AdminMaterial[]>([]);
+  const [adminError, setAdminError] = useState('');
+  const [adminSuccess, setAdminSuccess] = useState('');
 
   useEffect(() => {
     Promise.all([
@@ -47,53 +49,77 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({ currentU
         setMaxUploadMB(cfg.maxUploadMB);
         setAuditLogs(logs);
       })
-      .catch((err) => console.error('Failed to load admin console data:', err));
+      .catch((err) => {
+        console.error('Failed to load admin console data:', err);
+        setAdminError(err instanceof Error ? err.message : 'Failed to load admin console data.');
+      });
   }, []);
 
   const toggleUserStatus = async (id: string) => {
     const target = users.find((u) => u.id === id);
     if (!target) return;
     const nextStatus = target.status === 'Active' ? 'Suspended' : 'Active';
+    setAdminError('');
     try {
       await apiClient.admin.setUserStatus(id, nextStatus);
       setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, status: nextStatus } : u)));
     } catch (err) {
       console.error(err);
+      setAdminError(err instanceof Error ? err.message : 'Failed to update user status.');
     }
   };
 
   const changeUserTier = async (id: string, tier: 'Free' | 'Pro' | 'Enterprise') => {
+    setAdminError('');
     try {
       await apiClient.admin.setUserTier(id, tier);
       setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, tier } : u)));
     } catch (err) {
       console.error(err);
+      setAdminError(err instanceof Error ? err.message : 'Failed to update user tier.');
     }
   };
 
   const deleteMaterial = async (id: string) => {
+    setAdminError('');
     try {
       await apiClient.admin.deleteMaterial(id);
       setMaterials((prev) => prev.filter((m) => m.id !== id));
     } catch (err) {
       console.error(err);
+      setAdminError(err instanceof Error ? err.message : 'Failed to delete material.');
     }
   };
 
   const updateConfig = async (patch: { aiModel?: string; ragEnabled?: boolean; maxUploadMB?: number }) => {
+    const prevModel = aiModel;
+    const prevRag = ragEnabled;
+    const prevMax = maxUploadMB;
     if (patch.aiModel !== undefined) setAiModel(patch.aiModel);
     if (patch.ragEnabled !== undefined) setRagEnabled(patch.ragEnabled);
     if (patch.maxUploadMB !== undefined) setMaxUploadMB(patch.maxUploadMB);
+    setAdminError('');
+    setAdminSuccess('');
     try {
-      await apiClient.admin.updateConfig(patch);
+      const saved = await apiClient.admin.updateConfig(patch);
+      setAiModel(saved.aiModel);
+      setRagEnabled(saved.ragEnabled);
+      setMaxUploadMB(saved.maxUploadMB);
+      setAdminSuccess('System configuration saved.');
     } catch (err) {
       console.error(err);
+      setAiModel(prevModel);
+      setRagEnabled(prevRag);
+      setMaxUploadMB(prevMax);
+      setAdminError(err instanceof Error ? err.message : 'Failed to update system configuration.');
     }
   };
 
   const handleBroadcast = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!notifTitle.trim() || !notifMessage.trim()) return;
+    setAdminError('');
+    setAdminSuccess('');
     try {
       const created = await apiClient.admin.broadcastNotification({
         title: notifTitle,
@@ -104,8 +130,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({ currentU
       setSentNotifications((prev) => [created, ...prev]);
       setNotifTitle('');
       setNotifMessage('');
+      setAdminSuccess(`Broadcast sent to ${created.recipientsCount} users.`);
     } catch (err) {
       console.error(err);
+      setAdminError(err instanceof Error ? err.message : 'Failed to broadcast notification.');
     }
   };
 
@@ -133,6 +161,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({ currentU
           </p>
         </div>
       </div>
+
+      {adminError && (
+        <div className="p-3 rounded-xl bg-red-950/30 border border-red-500/30 text-xs text-red-300">
+          {adminError}
+        </div>
+      )}
+      {adminSuccess && (
+        <div className="p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/30 text-xs text-emerald-300">
+          {adminSuccess}
+        </div>
+      )}
 
       {/* KPI Cards (Always visible on overview, or summarized) */}
       {(activeTab === 'admin-overview' || activeTab === 'dashboard') && (
@@ -167,10 +206,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({ currentU
 
             <div className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-5">
               <div className="flex items-center justify-between text-xs text-zinc-400 mb-2">
-                <span>AI ENGINE STATUS</span>
+                <span>AI ENGINE CONFIG</span>
                 <Cpu className="w-4 h-4 text-amber-400" />
               </div>
-              <div className="text-3xl font-bold text-emerald-400">99.9%</div>
+              <div className="text-2xl font-bold text-emerald-400">{ragEnabled ? 'RAG Active' : 'RAG Off'}</div>
               <div className="text-xs text-zinc-400 mt-1">Model: {aiModel}</div>
             </div>
           </div>
@@ -331,7 +370,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({ currentU
       )}
 
       {/* Study Material Moderation + AI Configuration & Notifications */}
-      {( /*activeTab === 'admin-materials' || */activeTab === 'admin-settings' || activeTab === 'admin-overview' || activeTab === 'dashboard') && (
+      {(activeTab === 'admin-materials' || activeTab === 'admin-settings' || activeTab === 'admin-overview' || activeTab === 'dashboard') && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Content Moderation */}
           <div className="bg-[#111114] border border-zinc-800/80 rounded-2xl p-6">
@@ -374,6 +413,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({ currentU
                     className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-zinc-200"
                   >
                     <option value="gemini-3.8-flash">Google Gemini 3.8 Flash (Recommended)</option>
+                    <option value="gemini-3.5-flash-lite">Google Gemini 3.5 Flash Lite (Fast)</option>
                     <option value="gemini-3.1-pro-preview">Google Gemini 3.1 Pro (Preview)</option>
                     <option value="gemini-2.5-flash">Google Gemini 2.5 Flash (Legacy)</option>
                   </select>
@@ -395,7 +435,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({ currentU
                     max={5120}
                     step={256}
                     value={maxUploadMB}
-                    onChange={(e) => updateConfig({ maxUploadMB: Number(e.target.value) })}
+                    onChange={(e) => setMaxUploadMB(Number(e.target.value))}
+                    onMouseUp={(e) => updateConfig({ maxUploadMB: Number((e.target as HTMLInputElement).value) })}
+                    onTouchEnd={(e) => updateConfig({ maxUploadMB: Number((e.target as HTMLInputElement).value) })}
+                    onKeyUp={(e) => updateConfig({ maxUploadMB: Number((e.target as HTMLInputElement).value) })}
                     className="w-full accent-emerald-500"
                   />
                 </div>

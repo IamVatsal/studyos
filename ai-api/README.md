@@ -8,7 +8,7 @@ Create a `.env` file inside `ai-api/`:
 
 ```env
 GEMINI_API_KEY="your-gemini-api-key"
-DATABASE_URL="postgresql://studyos:studyos_dev_password@localhost:5432/studyos"
+DATABASE_URL="postgresql://studyos:123@localhost:5439/studyos"
 INTERNAL_SERVICE_KEY="studyos-internal-dev-key"
 DEFAULT_MODEL="gemini-3.8-flash"
 EMBEDDING_MODEL="gemini-embedding-2"

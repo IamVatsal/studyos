@@ -14,6 +14,7 @@ export interface User {
   status: 'Active' | 'Suspended';
   joinedDate: string;
   storageUsedGB: number;
+  storageLimitGB?: number;
   lecturesCount: number;
 }
 

@@ -10,6 +10,7 @@ const envSchema = z.object({
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
   AI_API_URL: z.string().url().default('http://localhost:8000'),
   INTERNAL_SERVICE_KEY: z.string().min(8),
+  UPLOAD_DIR: z.string().min(1).optional(),
 });
 
 export const env = envSchema.parse(process.env);

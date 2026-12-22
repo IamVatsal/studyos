@@ -3,15 +3,49 @@ import path from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { LectureStatus, RecentActivityType } from '@prisma/client';
+import { LectureStatus, RecentActivityType, SubscriptionTier } from '@prisma/client';
 import { prisma } from '../../config/db.js';
+import { env } from '../../config/env.js';
 import { aiApiClient } from '../../clients/aiApiClient.js';
-import { getActiveSystemConfig, logRecentActivity, recordStudyActivity } from '../../lib/activity.js';
+import {
+  TIER_QUOTA_GB,
+  decrementUserStorageSafely,
+  getActiveSystemConfig,
+  logRecentActivity,
+  recordStudyActivity,
+} from '../../lib/activity.js';
 
 export const lecturesRouter = Router();
 
-const uploadDir = path.resolve(process.cwd(), 'uploads');
+const uploadDir = path.resolve(env.UPLOAD_DIR ?? path.resolve(process.cwd(), 'uploads'));
 fs.mkdirSync(uploadDir, { recursive: true });
+
+const ALLOWED_EXTENSIONS = new Set(['.mp3', '.mp4', '.wav', '.m4a', '.pdf', '.txt', '.md']);
+const MAX_MULTER_BYTES = 5 * 1024 * 1024 * 1024; // 5 GiB hard cap; config.maxUploadMB enforces lower policy
+
+function removeFileSafely(filePath: string | null | undefined) {
+  if (!filePath) return;
+  try {
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+  } catch (err) {
+    console.warn('[Upload Cleanup Failed]', filePath, err);
+  }
+}
+
+async function unlinkIfInsideUploadDir(filePath: string | null | undefined) {
+  if (!filePath) return;
+  const resolved = path.resolve(filePath);
+  const rel = path.relative(uploadDir, resolved);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) return;
+  try {
+    await fs.promises.unlink(resolved);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code !== 'ENOENT') {
+      console.warn('[Lecture File Delete Failed]', resolved, err);
+    }
+  }
+}
 
 const upload = multer({
   storage: multer.diskStorage({
@@ -21,6 +55,17 @@ const upload = multer({
       cb(null, `${Date.now()}-${safeName}`);
     },
   }),
+  limits: { fileSize: MAX_MULTER_BYTES },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (!ALLOWED_EXTENSIONS.has(ext)) {
+      const err = new Error(`Unsupported file type "${ext || 'unknown'}". Allowed: ${[...ALLOWED_EXTENSIONS].join(', ')}`) as Error & { status?: number };
+      err.status = 400;
+      cb(err);
+      return;
+    }
+    cb(null, true);
+  },
 });
 
 const uploadLectureSchema = z.object({
@@ -159,6 +204,7 @@ lecturesRouter.get('/:id/status', async (req, res, next) => {
 });
 
 lecturesRouter.post('/upload', upload.single('file'), async (req, res, next) => {
+  let lecturePersisted = false;
   try {
     const body = uploadLectureSchema.parse(req.body);
     const config = await getActiveSystemConfig();
@@ -166,16 +212,32 @@ lecturesRouter.post('/upload', upload.single('file'), async (req, res, next) => 
     const fileSizeBytes = BigInt(req.file?.size ?? 0);
     const maxBytes = BigInt(config.maxUploadMB) * BigInt(1024 * 1024);
     if (fileSizeBytes > maxBytes) {
-      if (req.file?.path) fs.unlinkSync(req.file.path);
+      removeFileSafely(req.file?.path);
       res.status(413).json({ error: `File exceeds max upload limit of ${config.maxUploadMB} MB.` });
       return;
+    }
+
+    if (fileSizeBytes > 0n) {
+      const user = await prisma.user.findUnique({
+        where: { id: req.user!.id },
+        select: { tier: true, storageUsedBytes: true },
+      });
+      if (user) {
+        const tierKey = user.tier as SubscriptionTier;
+        const quotaBytes = BigInt(TIER_QUOTA_GB[tierKey] ?? TIER_QUOTA_GB.Free) * BigInt(1024 ** 3);
+        if (user.storageUsedBytes + fileSizeBytes > quotaBytes) {
+          removeFileSafely(req.file?.path);
+          res.status(413).json({ error: `Storage quota exceeded for your ${tierKey} plan.` });
+          return;
+        }
+      }
     }
 
     const subject = await prisma.subject.findFirst({
       where: { id: body.subjectId, userId: req.user!.id },
     });
     if (!subject) {
-      if (req.file?.path) fs.unlinkSync(req.file.path);
+      removeFileSafely(req.file?.path);
       res.status(404).json({ error: 'Subject not found' });
       return;
     }
@@ -198,6 +260,7 @@ lecturesRouter.post('/upload', upload.single('file'), async (req, res, next) => 
       },
       include: { subject: { select: { name: true } } },
     });
+    lecturePersisted = true;
 
     if (fileSizeBytes > 0n) {
       await prisma.user.update({
@@ -227,11 +290,24 @@ lecturesRouter.post('/upload', upload.single('file'), async (req, res, next) => 
           mime_type: req.file.mimetype,
           model: config.aiModel,
         })
-        .catch((err) => console.error('[AI Lecture Trigger Failed]', err));
+        .catch(async (err) => {
+          console.error('[AI Lecture Trigger Failed]', err);
+          try {
+            await prisma.lecture.update({
+              where: { id: lecture.id },
+              data: { status: LectureStatus.Failed, progress: 0 },
+            });
+          } catch (updateErr) {
+            console.error('[Failed to mark lecture Failed]', updateErr);
+          }
+        });
     }
 
     res.status(201).json(serializeLecture(lecture));
   } catch (err) {
+    if (!lecturePersisted) {
+      removeFileSafely(req.file?.path);
+    }
     next(err);
   }
 });
@@ -248,17 +324,8 @@ lecturesRouter.delete('/:id', async (req, res, next) => {
     }
 
     await prisma.lecture.delete({ where: { id: lecture.id } });
-
-    if (lecture.fileSizeBytes > 0n) {
-      await prisma.user.update({
-        where: { id: req.user!.id },
-        data: { storageUsedBytes: { decrement: lecture.fileSizeBytes } },
-      });
-    }
-
-    if (lecture.fileUrl && fs.existsSync(lecture.fileUrl)) {
-      fs.unlinkSync(lecture.fileUrl);
-    }
+    await decrementUserStorageSafely(req.user!.id, lecture.fileSizeBytes);
+    await unlinkIfInsideUploadDir(lecture.fileUrl);
 
     res.status(204).send();
   } catch (err) {

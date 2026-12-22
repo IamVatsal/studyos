@@ -12,44 +12,41 @@ interface AuthPagesProps {
 export const AuthPages: React.FC<AuthPagesProps> = ({ initialView = 'login', onLoginSuccess, onBackToLanding }) => {
   const [isLogin, setIsLogin] = useState(initialView === 'login');
   const [selectedRole, setSelectedRole] = useState<UserRole>('Student');
-  const [email, setEmail] = useState('vatsal@university.edu');
-  const [password, setPassword] = useState('student123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [name, setName] = useState('');
-  const [tier, setTier] = useState<'Free' | 'Pro' | 'Enterprise'>('Pro');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const handleRoleSwitch = (role: UserRole) => {
     setSelectedRole(role);
     setError('');
-    if (role === 'Admin') {
-      setEmail('admin@studyos.edu');
-      setPassword('admin123');
-    } else {
-      setEmail('vatsal@university.edu');
-      setPassword('student123');
-    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+
+    if (!isLogin && name.trim().length < 2) {
+      setError('Please enter your full name (at least 2 characters).');
+      return;
+    }
+
     setSubmitting(true);
 
     try {
       if (isLogin) {
         const { user } = await apiClient.auth.login({
-          email,
+          email: email.trim(),
           password,
           role: selectedRole,
         });
         onLoginSuccess(user);
       } else {
         const { user } = await apiClient.auth.register({
-          name: name || 'New Scholar',
-          email,
+          name: name.trim(),
+          email: email.trim(),
           password,
-          tier,
         });
         onLoginSuccess(user);
       }
@@ -161,38 +158,25 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView = 'login', onL
           </div>
 
           {!isLogin && (
-            <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
-                Select Tier
-              </label>
-              <div className="grid grid-cols-3 gap-2">
-                {(['Free', 'Pro', 'Enterprise'] as const).map((plan) => (
-                  <button
-                    key={plan}
-                    type="button"
-                    onClick={() => setTier(plan)}
-                    className={`py-2 px-3 rounded-xl border text-xs font-medium transition ${
-                      tier === plan
-                        ? 'bg-indigo-600/20 border-indigo-500 text-indigo-300'
-                        : 'bg-zinc-900 border-zinc-800 text-zinc-400'
-                    }`}
-                  >
-                    {plan}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <p className="text-[11px] text-zinc-400">
+              New accounts start on the <span className="text-indigo-300 font-semibold">Free</span> tier (15 GB). Upgrades are managed by an Administrator.
+            </p>
           )}
 
           <button
             type="submit"
-            className={`w-full py-2.5 rounded-xl font-medium text-sm transition shadow-lg ${
+            disabled={submitting}
+            className={`w-full py-2.5 rounded-xl font-medium text-sm transition shadow-lg disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
               selectedRole === 'Admin' && isLogin
                 ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
                 : 'bg-indigo-600 hover:bg-indigo-500 text-white'
             }`}
           >
-            {isLogin ? `Sign In as ${selectedRole}` : 'Create Student Account'}
+            {submitting
+              ? 'Please wait...'
+              : isLogin
+                ? `Sign In as ${selectedRole}`
+                : 'Create Student Account'}
           </button>
         </form>
 

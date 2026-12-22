@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { ChatMessage } from "../types";
 import { apiClient, type ChatThread } from "../lib/apiClient";
+import Markdown from "react-markdown";
 
 export default function AIChatView() {
   const [threads, setThreads] = useState<ChatThread[]>([]);
@@ -26,6 +27,7 @@ export default function AIChatView() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [isThinking, setIsThinking] = useState(false);
+  const [error, setError] = useState("");
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   // Load or initialize chat threads from backend
@@ -43,18 +45,28 @@ export default function AIChatView() {
         }
       } catch (err) {
         console.error("Failed to load chat threads:", err);
+        setError(err instanceof Error ? err.message : "Could not load chat threads.");
       }
     }
     initThreads();
   }, []);
 
-  // Load messages when active thread changes
+  // Load messages when active thread changes (guard against stale responses)
   useEffect(() => {
     if (!activeThreadId) return;
+    let cancelled = false;
     apiClient.chat
       .getMessages(activeThreadId)
-      .then(setMessages)
-      .catch((err) => console.error("Failed to load messages:", err));
+      .then((msgs) => {
+        if (!cancelled) setMessages(msgs);
+      })
+      .catch((err) => {
+        console.error("Failed to load messages:", err);
+        if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load messages.");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [activeThreadId]);
 
   useEffect(() => {
@@ -67,13 +79,20 @@ export default function AIChatView() {
 
     const text = input;
     setInput("");
+    setError("");
 
     let threadId = activeThreadId;
     if (!threadId) {
-      const created = await apiClient.chat.createThread({ title: text.slice(0, 48) });
-      setThreads((prev) => [created, ...prev]);
-      setActiveThreadId(created.id);
-      threadId = created.id;
+      try {
+        const created = await apiClient.chat.createThread({ title: text.slice(0, 48) });
+        setThreads((prev) => [created, ...prev]);
+        setActiveThreadId(created.id);
+        threadId = created.id;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not create chat thread.");
+        setInput(text);
+        return;
+      }
     }
 
     const optimisticId = `m-opt-user-${Date.now()}`;
@@ -211,6 +230,11 @@ export default function AIChatView() {
 
         {/* Chat Bubbles Container */}
         <div className="flex-1 overflow-y-auto py-4 space-y-4 pr-1 scrollbar-thin">
+          {error && (
+            <div className="p-3 rounded-xl bg-red-950/30 border border-red-500/30 text-xs text-red-300 text-left">
+              {error}
+            </div>
+          )}
           {messages.length === 0 ? (
             /* EMPTY CONVERSATION VIEW */
             <div className="h-full flex flex-col items-center justify-center text-center max-w-lg mx-auto py-8">
@@ -254,7 +278,7 @@ export default function AIChatView() {
                     ? "bg-indigo-500/10 border border-indigo-500/30 text-indigo-200 rounded-tr-none text-left"
                     : "bg-[#27272a]/20 border border-[#27272a] text-[#fafafa] rounded-tl-none text-left shadow-sm"
                 }`}>
-                  <p className="whitespace-pre-line">{msg.text}</p>
+                  <p className=" "><Markdown>{msg.text}</Markdown></p>
                   {msg.sender === "ai" && msg.citations && msg.citations.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       {msg.citations.map((citation, idx) => (

@@ -1,5 +1,18 @@
-import { RecentActivityType } from '@prisma/client';
+import { RecentActivityType, SubscriptionTier } from '@prisma/client';
 import { prisma } from '../config/db.js';
+
+export const ALLOWED_GEMINI_MODELS = [
+  'gemini-3.8-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-pro-preview',
+  'gemini-2.5-flash',
+] as const;
+
+export const TIER_QUOTA_GB: Record<SubscriptionTier, number> = {
+  Free: 15,
+  Pro: 100,
+  Enterprise: 1000,
+};
 
 function todayDateOnly(): Date {
   const iso = new Date().toISOString().split('T')[0];
@@ -63,5 +76,19 @@ export async function getActiveSystemConfig() {
       ragEnabled: true,
       maxUploadMB: 2048,
     },
+  });
+}
+
+export async function decrementUserStorageSafely(userId: string, bytes: bigint) {
+  if (bytes <= 0n) return;
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { storageUsedBytes: true },
+  });
+  if (!user) return;
+  const nextBytes = user.storageUsedBytes > bytes ? user.storageUsedBytes - bytes : 0n;
+  await prisma.user.update({
+    where: { id: userId },
+    data: { storageUsedBytes: nextBytes },
   });
 }

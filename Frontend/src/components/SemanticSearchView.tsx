@@ -17,14 +17,17 @@ export default function SemanticSearchView({ onSelectLecture }: SemanticSearchVi
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
+  const [error, setError] = useState("");
 
   const handleSearch = async (val: string) => {
     setSearching(true);
+    setError("");
     try {
       const searchRes = await apiClient.search.semantic(val);
       setResults(searchRes);
     } catch (err) {
       console.error(err);
+      setError(err instanceof Error ? err.message : "Semantic search failed.");
     } finally {
       setSearching(false);
     }
@@ -70,7 +73,8 @@ export default function SemanticSearchView({ onSelectLecture }: SemanticSearchVi
           </div>
           <button
             type="submit"
-            className="px-6 py-3 bg-gradient-to-tr from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-bold rounded-xl transition-all shadow-md shrink-0 cursor-pointer flex items-center justify-center gap-1.5"
+            disabled={searching}
+            className="px-6 py-3 bg-gradient-to-tr from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-bold rounded-xl transition-all shadow-md shrink-0 cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50"
           >
             {searching ? "Searching Vectors..." : "Compute Query"} <ArrowRight className="w-3.5 h-3.5" />
           </button>
@@ -97,6 +101,11 @@ export default function SemanticSearchView({ onSelectLecture }: SemanticSearchVi
 
       {/* SEARCH RESULTS FEED */}
       <div className="space-y-4">
+        {error && (
+          <div className="p-3 rounded-xl bg-red-950/30 border border-red-500/30 text-xs text-red-300 text-left">
+            {error}
+          </div>
+        )}
         <div className="flex justify-between items-center text-xs text-[#71717a] font-bold px-1 font-mono">
           <span>{searching ? "Searching cloud transcripts..." : `${results.length} SEMANTIC EXCERPTS FOUND`}</span>
           <span>QUERY CONVERGENCE RATINGS</span>
@@ -125,9 +134,9 @@ export default function SemanticSearchView({ onSelectLecture }: SemanticSearchVi
             </p>
           </div>
         ) : (
-          results.map((res, i) => (
+          results.map((res) => (
             <div
-              key={i}
+              key={res.lectureId}
               className="group bg-[#18181b] border border-[#27272a] p-5 rounded-2xl text-left flex flex-col sm:flex-row gap-5 hover:border-indigo-500/30 transition-all shadow-sm"
             >
               {/* Left rating box */}

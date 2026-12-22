@@ -41,6 +41,7 @@ describe('AI gateway client', () => {
         'X-Internal-Service-Key': 'test-internal-key-123',
       },
       body: JSON.stringify({ raw_notes: 'rough notes', model: 'gemini-test' }),
+      signal: expect.any(AbortSignal),
     });
   });
 

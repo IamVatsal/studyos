@@ -17,6 +17,8 @@ const ai = vi.hoisted(() => ({
 }));
 
 const activity = vi.hoisted(() => ({
+  TIER_QUOTA_GB: { Free: 15, Pro: 100, Enterprise: 1000 },
+  decrementUserStorageSafely: async () => undefined,
   config: { aiModel: 'gemini-test', maxUploadMB: 1 },
   calls: [] as Array<{ fn: string; args: unknown[] }>,
   getActiveSystemConfig: async () => activity.config,
@@ -31,7 +33,7 @@ const activity = vi.hoisted(() => ({
 const fsMock = vi.hoisted(() => ({
   mkdirSync: vi.fn(),
   unlinkSync: vi.fn(),
-  existsSync: vi.fn(() => false),
+  existsSync: vi.fn(() => true),
 }));
 
 vi.mock('node:fs', async () => {
@@ -207,6 +209,37 @@ describe('lecture upload', () => {
       expect(fsMock.unlinkSync).toHaveBeenCalledWith('C:/uploads/lecture.txt');
       expect(ai.calls).toHaveLength(0);
     } finally {
+      await server.close();
+    }
+  });
+
+  it('marks lecture Failed when the AI trigger rejects', async () => {
+    uploadState.file = { path: 'C:/uploads/lecture.txt', size: 10, mimetype: 'text/plain' };
+    state.overrides.subject.findFirst = async () => ({ id: SUBJECT_ID, name: 'AI' });
+    state.overrides.lecture.create = async ({ data }: { data: Record<string, unknown> }) =>
+      lectureRecord(data);
+    state.overrides.lecture.update = async () => ({ id: 'l1', status: 'Failed', progress: 0 });
+    state.overrides.user.update = async () => ({ id: TEST_USER.id });
+
+    const originalTrigger = ai.processLecture;
+    ai.processLecture = async () => {
+      throw new Error('AI API offline');
+    };
+    const server = await listen(app);
+    try {
+      const res = await upload(server.url, { title: 'Will Fail', subjectId: SUBJECT_ID });
+      expect(res.status).toBe(201);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      expect(
+        state.calls.find(
+          (c) =>
+            c.model === 'lecture' &&
+            c.method === 'update' &&
+            (c.args[0] as { data?: { status?: string } }).data?.status === 'Failed'
+        )
+      ).toBeTruthy();
+    } finally {
+      ai.processLecture = originalTrigger;
       await server.close();
     }
   });

@@ -37,6 +37,16 @@ chatRouter.get('/threads', async (req, res, next) => {
 chatRouter.post('/threads', async (req, res, next) => {
   try {
     const body = createThreadSchema.parse(req.body ?? {});
+    if (body.lectureId) {
+      const lecture = await prisma.lecture.findFirst({
+        where: { id: body.lectureId, userId: req.user!.id },
+        select: { id: true },
+      });
+      if (!lecture) {
+        res.status(404).json({ error: 'Lecture not found' });
+        return;
+      }
+    }
     const thread = await prisma.chatThread.create({
       data: {
         userId: req.user!.id,
@@ -92,10 +102,7 @@ chatRouter.post('/threads/:id/messages', async (req, res, next) => {
       return;
     }
 
-    const [userMsg, settings, config] = await Promise.all([
-      prisma.chatMessage.create({
-        data: { threadId: thread.id, sender: ChatSender.user, text },
-      }),
+    const [settings, config] = await Promise.all([
       prisma.userSettings.findUnique({ where: { userId: req.user!.id } }),
       getActiveSystemConfig(),
     ]);
@@ -114,18 +121,23 @@ chatRouter.post('/threads/:id/messages', async (req, res, next) => {
       model: config.aiModel,
     });
 
-    const aiMsg = await prisma.chatMessage.create({
-      data: {
-        threadId: thread.id,
-        sender: ChatSender.ai,
-        text: aiRes.reply,
-        citations: aiRes.citations,
-      },
-    });
-
-    await prisma.chatThread.update({
-      where: { id: thread.id },
-      data: { updatedAt: new Date() },
+    const { userMsg, aiMsg } = await prisma.$transaction(async (tx) => {
+      const savedUser = await tx.chatMessage.create({
+        data: { threadId: thread.id, sender: ChatSender.user, text },
+      });
+      const savedAi = await tx.chatMessage.create({
+        data: {
+          threadId: thread.id,
+          sender: ChatSender.ai,
+          text: aiRes.reply,
+          citations: aiRes.citations,
+        },
+      });
+      await tx.chatThread.update({
+        where: { id: thread.id },
+        data: { updatedAt: new Date() },
+      });
+      return { userMsg: savedUser, aiMsg: savedAi };
     });
 
     await Promise.all([

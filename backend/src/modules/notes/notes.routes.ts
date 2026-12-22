@@ -26,6 +26,16 @@ notesRouter.get('/', async (req, res, next) => {
 notesRouter.post('/synthesize', async (req, res, next) => {
   try {
     const body = synthesizeSchema.parse(req.body);
+    if (body.subjectId) {
+      const subject = await prisma.subject.findFirst({
+        where: { id: body.subjectId, userId: req.user!.id },
+        select: { id: true },
+      });
+      if (!subject) {
+        res.status(404).json({ error: 'Subject not found' });
+        return;
+      }
+    }
     const config = await getActiveSystemConfig();
 
     const compiled = await aiApiClient.synthesizeNotes({

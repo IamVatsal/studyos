@@ -9,6 +9,13 @@ vi.mock('../../config/db.js', async () => {
 });
 
 vi.mock('../../lib/activity.js', () => ({
+  ALLOWED_GEMINI_MODELS: [
+    'gemini-3.8-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-3.1-pro-preview',
+    'gemini-2.5-flash',
+  ],
+  decrementUserStorageSafely: async () => undefined,
   getActiveSystemConfig: async () => ({
     id: 1,
     aiModel: 'gemini-test',
@@ -124,6 +131,13 @@ describe('admin routes', () => {
         body: JSON.stringify({ maxUploadMB: 8 }),
       });
       expect(invalid.status).toBe(400);
+
+      const invalidModel = await fetch(`${server.url}/api/admin/config`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ aiModel: 'not-a-valid-model' }),
+      });
+      expect(invalidModel.status).toBe(400);
 
       const res = await fetch(`${server.url}/api/admin/config`, {
         method: 'PATCH',

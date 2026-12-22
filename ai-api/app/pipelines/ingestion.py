@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+from pathlib import Path
 import time
 import uuid
 from google.genai import types
@@ -91,7 +92,18 @@ def _wait_for_file_active(client, uploaded):
         uploaded = client.files.get(name=uploaded.name)
 
 
+def _validate_upload_path(file_url: str) -> str:
+    resolved = Path(file_url).resolve()
+    allowed_dir = settings.allowed_upload_dir.strip()
+    if allowed_dir:
+        base = Path(allowed_dir).resolve()
+        if not resolved.is_relative_to(base):
+            raise ValueError(f"Refusing to read file outside allowed upload directory: {base}")
+    return str(resolved)
+
+
 def _extract_lecture_with_gemini(file_url: str, mime_type: str, model: str | None) -> ExtractedLecturePayload:
+    safe_path = _validate_upload_path(file_url)
     client = get_gemini_client()
     chosen_model = model or settings.default_model
     uploaded = None
@@ -105,15 +117,15 @@ def _extract_lecture_with_gemini(file_url: str, mime_type: str, model: str | Non
     )
 
     try:
-        if mime_type.startswith("text/") and os.path.exists(file_url):
-            with open(file_url, "r", encoding="utf-8", errors="ignore") as f:
+        if mime_type.startswith("text/") and os.path.exists(safe_path):
+            with open(safe_path, "r", encoding="utf-8", errors="ignore") as f:
                 raw_text = f.read()
             contents = [instruction, raw_text]
         else:
-            if not os.path.exists(file_url):
-                raise FileNotFoundError(f"Lecture file not found: {file_url}")
+            if not os.path.exists(safe_path):
+                raise FileNotFoundError(f"Lecture file not found: {safe_path}")
             uploaded = client.files.upload(
-                file=file_url,
+                file=safe_path,
                 config=types.UploadFileConfig(mime_type=mime_type),
             )
             uploaded = _wait_for_file_active(client, uploaded)
@@ -146,12 +158,12 @@ async def process_lecture_pipeline(req: ProcessLectureRequest) -> None:
     pool = get_db_pool()
     try:
         async with pool.acquire() as conn:
-            lecture_title = (
-                await conn.fetchval(
-                    "SELECT title FROM lectures WHERE id = $1::uuid;", req.lecture_id
-                )
-                or "none"
+            lecture_title = await conn.fetchval(
+                "SELECT title FROM lectures WHERE id = $1::uuid;", req.lecture_id
             )
+            if lecture_title is None:
+                logger.warning("Skipping ingestion for missing lecture %s", req.lecture_id)
+                return
             await conn.execute(
                 "UPDATE lectures SET status = 'Processing', progress = 25, updated_at = NOW() WHERE id = $1::uuid;",
                 req.lecture_id,
@@ -167,26 +179,35 @@ async def process_lecture_pipeline(req: ProcessLectureRequest) -> None:
         # Compute every embedding before touching existing lecture data so a failure
         # (e.g. Gemini rate limits) preserves the previous transcript and chunks.
         chunks = chunk_transcript(extracted.transcript)
-        if not chunks and extracted.summary:
-            chunks = [(extracted.summary, "00:00")]
+        if not chunks and extracted.summary.strip():
+            chunks = [(extracted.summary.strip(), "00:00")]
 
-        chunk_rows = []
-        for idx, (chunk_text, start_time) in enumerate(chunks):
-            vec = await asyncio.to_thread(
-                embed_text, chunk_text, kind="document", title=lecture_title
-            )
-            chunk_rows.append(
-                (
-                    str(uuid.uuid4()),
-                    req.lecture_id,
-                    req.user_id,
-                    idx,
-                    chunk_text,
-                    start_time,
-                    extracted.key_topics[:5],
-                    vec,
+        if not chunks:
+            raise GeminiResponseError("Gemini returned empty transcript and summary for lecture.")
+
+        semaphore = asyncio.Semaphore(max(1, settings.embedding_concurrency))
+
+        async def _embed_chunk(idx: int, chunk_text: str, start_time: str | None):
+            async with semaphore:
+                vec = await asyncio.to_thread(
+                    embed_text, chunk_text, kind="document", title=lecture_title
                 )
+            return (
+                str(uuid.uuid4()),
+                req.lecture_id,
+                req.user_id,
+                idx,
+                chunk_text,
+                start_time,
+                extracted.key_topics[:5],
+                vec,
             )
+
+        chunk_rows = list(
+            await asyncio.gather(
+                *(_embed_chunk(idx, text, start) for idx, (text, start) in enumerate(chunks))
+            )
+        )
 
         async with pool.acquire() as conn:
             async with conn.transaction():
@@ -243,7 +264,7 @@ async def process_lecture_pipeline(req: ProcessLectureRequest) -> None:
         try:
             async with pool.acquire() as conn:
                 await conn.execute(
-                    "UPDATE lectures SET status = 'Failed', updated_at = NOW() WHERE id = $1::uuid;",
+                    "UPDATE lectures SET status = 'Failed', progress = 0, updated_at = NOW() WHERE id = $1::uuid;",
                     req.lecture_id,
                 )
         except Exception:

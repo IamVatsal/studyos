@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { ConceptNodeType } from '@prisma/client';
+import { ConceptNodeType, LectureStatus } from '@prisma/client';
 import { prisma } from '../../config/db.js';
 import { aiApiClient } from '../../clients/aiApiClient.js';
 import { getActiveSystemConfig } from '../../lib/activity.js';
@@ -140,8 +140,18 @@ conceptMapsRouter.post('/generate/:lectureId', async (req, res, next) => {
       return;
     }
 
+    if (lecture.status !== LectureStatus.Ready) {
+      res.status(409).json({ error: 'Lecture must finish processing before generating a concept map.' });
+      return;
+    }
+
     const transcriptText =
-      lecture.transcriptSegments.map((s) => s.text).join('\n') || lecture.summary || lecture.title;
+      lecture.transcriptSegments.map((s) => s.text).join('\n').trim() || (lecture.summary ?? '').trim();
+
+    if (!transcriptText) {
+      res.status(409).json({ error: 'Lecture has no transcript or summary to generate a concept map from.' });
+      return;
+    }
 
     const config = await getActiveSystemConfig();
     const generated = await aiApiClient.generateConceptMap({

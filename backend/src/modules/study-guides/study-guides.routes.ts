@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { RecentActivityType } from '@prisma/client';
+import { LectureStatus, RecentActivityType } from '@prisma/client';
 import { prisma } from '../../config/db.js';
 import { aiApiClient } from '../../clients/aiApiClient.js';
 import { getActiveSystemConfig, logRecentActivity } from '../../lib/activity.js';
@@ -127,10 +127,21 @@ studyGuidesRouter.post('/generate/:lectureId', async (req, res, next) => {
       return;
     }
 
+    if (lecture.status !== LectureStatus.Ready) {
+      res.status(409).json({ error: 'Lecture must finish processing before generating a study guide.' });
+      return;
+    }
+
     const transcriptText =
-      lecture.transcriptSegments.map((s) => `${s.speaker} (${s.timestampLabel}): ${s.text}`).join('\n') ||
-      lecture.summary ||
-      lecture.title;
+      lecture.transcriptSegments
+        .map((s) => `${s.speaker} (${s.timestampLabel}): ${s.text}`)
+        .join('\n')
+        .trim() || (lecture.summary ?? '').trim();
+
+    if (!transcriptText) {
+      res.status(409).json({ error: 'Lecture has no transcript or summary to generate a study guide from.' });
+      return;
+    }
 
     const config = await getActiveSystemConfig();
     const generated = await aiApiClient.generateStudyGuide({

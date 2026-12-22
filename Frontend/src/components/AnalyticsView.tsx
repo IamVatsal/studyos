@@ -20,15 +20,30 @@ import { Clock, BookOpen, MessageSquare, Award, Sparkles, HelpCircle } from "luc
 import { apiClient } from "../lib/apiClient";
 import { StudyActivity, RecentActivity } from "../types";
 
+function parseLocalDate(isoDate: string): Date {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  if (y && m && d) return new Date(y, m - 1, d);
+  return new Date(isoDate);
+}
+
 export default function AnalyticsView() {
   const [activities, setActivities] = useState<StudyActivity[]>([]);
   const [recent, setRecent] = useState<RecentActivity[]>([]);
-  const [stats, setStats] = useState<any>(null);
+  const [stats, setStats] = useState<{
+    totalLectures: number;
+    studyHours: number;
+    quizzesCompleted: number;
+    avgQuizScore: number;
+    studyGuidesCount: number;
+    aiQuestions: number;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     async function loadData() {
       setLoading(true);
+      setError("");
       try {
         const data = await apiClient.analytics.overview();
         setActivities(data.activities);
@@ -36,6 +51,7 @@ export default function AnalyticsView() {
         setStats(data.stats);
       } catch (err) {
         console.error(err);
+        setError(err instanceof Error ? err.message : "Failed to load analytics.");
       } finally {
         setLoading(false);
       }
@@ -44,41 +60,48 @@ export default function AnalyticsView() {
   }, []);
 
   // Format daily bar chart
-  const barData = activities.slice(-7).map(act => {
-    const day = new Date(act.date).toLocaleDateString([], { weekday: "short" });
+  const barData = activities.slice(-7).map((act) => {
+    const day = parseLocalDate(act.date).toLocaleDateString([], { weekday: "short" });
     return { day, Minutes: act.studyMinutes };
   });
 
-  // Format line chart for uploads
-  const uploadData = activities.slice(-10).map(act => {
-    const day = new Date(act.date).toLocaleDateString([], { day: "numeric", month: "short" });
-    return { day, Uploads: act.lecturesUploaded };
-  });
-
   // Format area chart for AI queries
-  const aiData = activities.slice(-7).map(act => {
-    const day = new Date(act.date).toLocaleDateString([], { weekday: "short" });
+  const aiData = activities.slice(-7).map((act) => {
+    const day = parseLocalDate(act.date).toLocaleDateString([], { weekday: "short" });
     return { day, Inquiries: act.questionsAsked };
   });
 
-  // Heatmap generation: 4 weeks of studying (28 days)
-  const heatmapWeeks = Array.from({ length: 4 }).map((_, weekIdx) => {
-    return Array.from({ length: 7 }).map((_, dayIdx) => {
-      // Generate some mock study minutes for each cell
-      const randomValue = Math.floor(Math.random() * 150);
-      const intensity = randomValue === 0 ? "bg-[#27272a]" :
-                        randomValue < 45 ? "bg-indigo-500/10 border border-indigo-500/15" :
-                        randomValue < 90 ? "bg-indigo-500/35 border border-indigo-500/25" :
-                        "bg-indigo-600/70 border border-indigo-400/35 shadow-sm";
-      return { mins: randomValue, intensity };
-    });
-  });
+  // Deterministic 28-day heatmap built from real study_activities records
+  const activityByDate = new Map<string, number>(activities.map((a) => [a.date, a.studyMinutes]));
+  const today = new Date();
+  const heatmapWeeks = Array.from({ length: 4 }).map((_, weekIdx) =>
+    Array.from({ length: 7 }).map((_, dayIdx) => {
+      const daysAgo = 27 - (weekIdx * 7 + dayIdx);
+      const dt = new Date(today.getFullYear(), today.getMonth(), today.getDate() - daysAgo);
+      const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+      const mins = activityByDate.get(key) ?? 0;
+      const intensity =
+        mins === 0 ? "bg-[#27272a]" :
+        mins < 30 ? "bg-indigo-500/15 border border-indigo-500/20" :
+        mins < 60 ? "bg-indigo-500/35 border border-indigo-500/25" :
+        "bg-indigo-600/70 border border-indigo-400/35 shadow-sm";
+      return { date: key, mins, intensity };
+    })
+  );
 
-  if (loading || !stats) {
+  if (loading) {
     return (
       <div className="py-20 text-center flex flex-col items-center justify-center gap-3">
         <Sparkles className="w-8 h-8 text-indigo-500 animate-pulse" />
         <p className="text-xs text-[#71717a] font-bold font-mono">Compiling learning logs and analytics metrics...</p>
+      </div>
+    );
+  }
+
+  if (error || !stats) {
+    return (
+      <div className="p-6 bg-[#18181b] border border-red-500/30 rounded-2xl text-center text-xs text-red-300">
+        {error || "Analytics data unavailable."}
       </div>
     );
   }
@@ -94,10 +117,10 @@ export default function AnalyticsView() {
       {/* Stats Widgets */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         {[
-          { title: "Comprehension rating", val: "94.2%", desc: "Top 3% of classmates", icon: Award, color: "text-indigo-400 bg-indigo-500/10" },
-          { title: "Weekly study hours", val: `${stats.studyHours} Hrs`, desc: "Meets weekly target", icon: Clock, color: "text-blue-400 bg-blue-500/10" },
-          { title: "Curriculum coverage", val: "4 Subjects", desc: "12 dynamic assets", icon: BookOpen, color: "text-indigo-400 bg-indigo-500/10" },
-          { title: "Quiz success average", val: "90%", desc: "3 quizzes completed", icon: HelpCircle, color: "text-emerald-400 bg-emerald-500/10" }
+          { title: "Study guides", val: `${stats.studyGuidesCount}`, desc: "Generated from lectures", icon: Award, color: "text-indigo-400 bg-indigo-500/10" },
+          { title: "Total study hours", val: `${stats.studyHours} Hrs`, desc: "Logged in last 30 days", icon: Clock, color: "text-blue-400 bg-blue-500/10" },
+          { title: "Total lectures", val: `${stats.totalLectures}`, desc: `${stats.aiQuestions} AI questions asked`, icon: BookOpen, color: "text-indigo-400 bg-indigo-500/10" },
+          { title: "Quiz success average", val: stats.quizzesCompleted > 0 ? `${stats.avgQuizScore}%` : "—", desc: `${stats.quizzesCompleted} quizzes completed`, icon: HelpCircle, color: "text-emerald-400 bg-emerald-500/10" }
         ].map((stat, i) => (
           <div key={i} className="bg-[#18181b] border border-[#27272a] p-5 rounded-2xl flex items-center justify-between">
             <div className="space-y-1">
@@ -127,7 +150,7 @@ export default function AnalyticsView() {
                   <div
                     key={dIdx}
                     className={`w-6 h-6 rounded-md cursor-pointer transition-colors hover:scale-105 ${day.intensity}`}
-                    title={`${day.mins} minutes studied`}
+                    title={`${day.date}: ${day.mins} minutes studied`}
                   />
                 ))}
               </div>
@@ -212,7 +235,9 @@ export default function AnalyticsView() {
                   <p className="text-[11px] text-[#71717a] mt-0.5 font-mono">{ra.detail}</p>
                 </div>
               </div>
-              <span className="text-[10px] text-[#71717a] font-mono">{ra.timestamp}</span>
+              <span className="text-[10px] text-[#71717a] font-mono shrink-0">
+                {new Date(ra.timestamp).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+              </span>
             </div>
           ))}
         </div>

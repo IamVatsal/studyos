@@ -8,7 +8,7 @@ Create a `.env` file inside `backend/`:
 
 ```env
 PORT=4000
-DATABASE_URL="postgresql://studyos:studyos_dev_password@localhost:5432/studyos?schema=public"
+DATABASE_URL="postgresql://studyos:123@localhost:5439/studyos?schema=public"
 REDIS_URL="redis://localhost:6379"
 JWT_SECRET="replace-with-a-strong-random-secret"
 JWT_EXPIRES_IN="7d"

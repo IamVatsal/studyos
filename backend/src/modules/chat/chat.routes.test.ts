@@ -122,6 +122,32 @@ describe('chat routes', () => {
     }
   });
 
+  it('does not persist a user message when AI response fails', async () => {
+    state.overrides.chatThread.findFirst = async () => ({
+      id: 't1',
+      lectureId: 'l1',
+      messages: [],
+    });
+    state.overrides.userSettings.findUnique = async () => ({ aiCreativity: 'concise' });
+    const orig = ai.chatRespond;
+    ai.chatRespond = async () => {
+      throw new Error('Gemini down');
+    };
+    const server = await listen(app);
+    try {
+      const res = await fetch(`${server.url}/api/chat/threads/t1/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: 'Hello' }),
+      });
+      expect(res.status).toBe(500);
+      expect(state.calls.filter((c) => c.model === 'chatMessage' && c.method === 'create')).toHaveLength(0);
+    } finally {
+      ai.chatRespond = orig;
+      await server.close();
+    }
+  });
+
   it('handles missing threads and empty messages', async () => {
     state.overrides.chatThread.findFirst = async () => null;
     state.overrides.chatThread.deleteMany = async () => ({ count: 0 });

@@ -45,6 +45,17 @@ export function clearAuthSession(): void {
   localStorage.removeItem(USER_KEY);
 }
 
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+const REQUEST_TIMEOUT_MS = 120_000;
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getAuthToken();
   const headers = new Headers(init.headers);
@@ -61,6 +72,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers,
+    signal: init.signal ?? (typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(REQUEST_TIMEOUT_MS) : undefined),
   });
 
   if (res.status === 204) {
@@ -71,7 +83,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (!res.ok) {
     const message = (data as { error?: string })?.error || `Request failed (${res.status})`;
-    throw new Error(message);
+    throw new ApiError(message, res.status);
   }
 
   return data as T;
@@ -137,7 +149,6 @@ export const apiClient = {
       name: string;
       email: string;
       password: string;
-      tier: 'Free' | 'Pro' | 'Enterprise';
     }): Promise<{ token: string; user: User }> {
       const res = await request<{ token: string; user: User }>('/auth/register', {
         method: 'POST',
@@ -164,7 +175,7 @@ export const apiClient = {
       return request('/users/me');
     },
 
-    updateProfile(payload: { name?: string; email?: string; tier?: 'Free' | 'Pro' | 'Enterprise' }): Promise<User> {
+    updateProfile(payload: { name?: string; email?: string }): Promise<User> {
       return request('/users/me', {
         method: 'PATCH',
         body: JSON.stringify(payload),
@@ -309,7 +320,7 @@ export const apiClient = {
 
     submitAttempt(
       quizId: string,
-      payload: { answers?: number[]; score?: number; timeTakenSeconds?: number }
+      payload: { answers: number[]; timeTakenSeconds?: number }
     ): Promise<{ attemptId: string; score: number; highScore: number }> {
       return request(`/quizzes/${quizId}/attempts`, {
         method: 'POST',

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { RecentActivityType } from '@prisma/client';
+import { LectureStatus, RecentActivityType } from '@prisma/client';
 import { prisma } from '../../config/db.js';
 import { aiApiClient } from '../../clients/aiApiClient.js';
 import { getActiveSystemConfig, logRecentActivity, recordStudyActivity } from '../../lib/activity.js';
@@ -8,8 +8,7 @@ import { getActiveSystemConfig, logRecentActivity, recordStudyActivity } from '.
 export const quizzesRouter = Router();
 
 const submitAttemptSchema = z.object({
-  answers: z.array(z.number().int()).optional(),
-  score: z.number().int().min(0).max(100).optional(),
+  answers: z.array(z.number().int().min(-1)).min(1),
   timeTakenSeconds: z.number().int().min(0).default(0),
 });
 
@@ -106,30 +105,45 @@ quizzesRouter.post('/:id/attempts', async (req, res, next) => {
       return;
     }
 
-    let computedScore = body.score ?? 0;
-    if (body.answers && quiz.questions.length > 0) {
-      const correct = quiz.questions.reduce(
-        (acc, q, idx) => acc + (body.answers![idx] === q.correctAnswerIndex ? 1 : 0),
-        0
-      );
-      computedScore = Math.round((correct / quiz.questions.length) * 100);
+    if (quiz.questions.length === 0) {
+      res.status(409).json({ error: 'Quiz has no questions to grade.' });
+      return;
     }
 
-    const attempt = await prisma.quizAttempt.create({
-      data: {
-        quizId: quiz.id,
-        userId: req.user!.id,
-        score: computedScore,
-        answers: body.answers ?? [],
-        timeTakenSeconds: body.timeTakenSeconds,
-      },
+    const correct = quiz.questions.reduce(
+      (acc, q, idx) => acc + (body.answers[idx] === q.correctAnswerIndex ? 1 : 0),
+      0
+    );
+    const computedScore = Math.round((correct / quiz.questions.length) * 100);
+
+    const { attempt, highScore } = await prisma.$transaction(async (tx) => {
+      const created = await tx.quizAttempt.create({
+        data: {
+          quizId: quiz.id,
+          userId: req.user!.id,
+          score: computedScore,
+          answers: body.answers,
+          timeTakenSeconds: body.timeTakenSeconds,
+        },
+      });
+      const current = await tx.quiz.findUnique({
+        where: { id: quiz.id },
+        select: { highScore: true },
+      });
+      const currentHigh = current?.highScore ?? quiz.highScore;
+      const nextHigh = currentHigh === null || currentHigh === undefined
+        ? computedScore
+        : Math.max(currentHigh, computedScore);
+      if (currentHigh === null || currentHigh === undefined || computedScore > currentHigh) {
+        await tx.quiz.update({
+          where: { id: quiz.id },
+          data: { highScore: nextHigh },
+        });
+      }
+      return { attempt: created, highScore: nextHigh };
     });
 
-    const newHighScore = Math.max(quiz.highScore ?? 0, computedScore);
-    await prisma.quiz.update({
-      where: { id: quiz.id },
-      data: { highScore: newHighScore },
-    });
+    const newHighScore = highScore;
 
     const studyMinutes = Math.max(1, Math.round(body.timeTakenSeconds / 60));
     await Promise.all([
@@ -170,8 +184,18 @@ quizzesRouter.post('/generate/:lectureId', async (req, res, next) => {
       return;
     }
 
+    if (lecture.status !== LectureStatus.Ready) {
+      res.status(409).json({ error: 'Lecture must finish processing before generating a quiz.' });
+      return;
+    }
+
     const transcriptText =
-      lecture.transcriptSegments.map((s) => s.text).join('\n') || lecture.summary || lecture.title;
+      lecture.transcriptSegments.map((s) => s.text).join('\n').trim() || (lecture.summary ?? '').trim();
+
+    if (!transcriptText) {
+      res.status(409).json({ error: 'Lecture has no transcript or summary to generate a quiz from.' });
+      return;
+    }
 
     const config = await getActiveSystemConfig();
     const generated = await aiApiClient.generateQuiz({

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { Router } from 'express';
 import { z } from 'zod';
 import {
@@ -11,9 +12,37 @@ import {
   UserStatus,
 } from '@prisma/client';
 import { prisma } from '../../config/db.js';
-import { getActiveSystemConfig } from '../../lib/activity.js';
+import { env } from '../../config/env.js';
+import {
+  ALLOWED_GEMINI_MODELS,
+  decrementUserStorageSafely,
+  getActiveSystemConfig,
+} from '../../lib/activity.js';
 
 export const adminRouter = Router();
+const uploadDir = path.resolve(env.UPLOAD_DIR ?? path.resolve(process.cwd(), 'uploads'));
+
+function formatFileSize(bytes: bigint): string {
+  const num = Number(bytes);
+  if (num <= 0) return '0 KB';
+  if (num < 1024 * 1024) return `${Math.max(1, Math.round(num / 1024))} KB`;
+  return `${(num / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+async function unlinkIfInsideUploadDir(filePath: string | null | undefined) {
+  if (!filePath) return;
+  const resolved = path.resolve(filePath);
+  const rel = path.relative(uploadDir, resolved);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) return;
+  try {
+    await fs.promises.unlink(resolved);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code !== 'ENOENT') {
+      console.warn('[Admin Material Delete File Failed]', resolved, err);
+    }
+  }
+}
 
 const updateStatusSchema = z.object({
   status: z.nativeEnum(UserStatus),
@@ -24,7 +53,7 @@ const updateTierSchema = z.object({
 });
 
 const updateConfigSchema = z.object({
-  aiModel: z.string().min(1).max(100).optional(),
+  aiModel: z.enum(ALLOWED_GEMINI_MODELS).optional(),
   ragEnabled: z.boolean().optional(),
   maxUploadMB: z.number().int().min(64).max(10240).optional(),
 });
@@ -165,7 +194,7 @@ adminRouter.get('/materials', async (_req, res, next) => {
         owner: lec.user.name,
         ownerEmail: lec.user.email,
         subject: lec.subject.name,
-        size: `${Math.max(1, Math.round(Number(lec.fileSizeBytes) / (1024 * 1024)))} MB`,
+        size: formatFileSize(lec.fileSizeBytes),
         status: lec.status === 'Ready' ? 'AI Ready' : lec.status,
       }))
     );
@@ -183,17 +212,8 @@ adminRouter.delete('/materials/:id', async (req, res, next) => {
     }
 
     await prisma.lecture.delete({ where: { id: lecture.id } });
-
-    if (lecture.fileSizeBytes > 0n) {
-      await prisma.user.update({
-        where: { id: lecture.userId },
-        data: { storageUsedBytes: { decrement: lecture.fileSizeBytes } },
-      });
-    }
-
-    if (lecture.fileUrl && fs.existsSync(lecture.fileUrl)) {
-      fs.unlinkSync(lecture.fileUrl);
-    }
+    await decrementUserStorageSafely(lecture.userId, lecture.fileSizeBytes);
+    await unlinkIfInsideUploadDir(lecture.fileUrl);
 
     await writeAuditLog(req.user!.id, 'Deleted Study Material', lecture.title, AuditLogStatus.Warning);
     res.status(204).send();

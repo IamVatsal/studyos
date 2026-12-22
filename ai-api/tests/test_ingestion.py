@@ -219,6 +219,7 @@ def test_extract_waits_for_uploaded_file_to_become_active(monkeypatch, tmp_path)
     sleeps = []
     slides = tmp_path / 'slides.pdf'
     slides.write_bytes(b'%PDF-1.4')
+    monkeypatch.setattr(settings, 'allowed_upload_dir', str(tmp_path))
     monkeypatch.setattr(
         'app.pipelines.ingestion.get_gemini_client',
         lambda: _fake_file_client(['PROCESSING', 'ACTIVE'], captured),
@@ -250,6 +251,7 @@ def test_extract_retries_503_and_returns_extraction(monkeypatch, tmp_path):
         ),
     )
     client = _fake_file_client(['ACTIVE', 'ACTIVE'], captured, generate_errors=[error_503])
+    monkeypatch.setattr(settings, 'allowed_upload_dir', str(tmp_path))
     monkeypatch.setattr('app.pipelines.ingestion.get_gemini_client', lambda: client)
     monkeypatch.setattr('app.pipelines.ingestion.time.sleep', lambda _seconds: None)
     monkeypatch.setattr(settings, 'gemini_retry_delay_seconds', 0)
@@ -266,6 +268,7 @@ def test_extract_rejects_failed_uploaded_file(monkeypatch, tmp_path):
     captured = []
     slides = tmp_path / 'slides.pdf'
     slides.write_bytes(b'%PDF-1.4')
+    monkeypatch.setattr(settings, 'allowed_upload_dir', str(tmp_path))
     monkeypatch.setattr(
         'app.pipelines.ingestion.get_gemini_client',
         lambda: _fake_file_client(['FAILED', 'FAILED'], captured),
@@ -274,3 +277,59 @@ def test_extract_rejects_failed_uploaded_file(monkeypatch, tmp_path):
 
     with pytest.raises(GeminiResponseError, match='failed to process'):
         _extract_lecture_with_gemini(str(slides), 'application/pdf', None)
+
+
+def test_extract_rejects_path_outside_allowed_upload_dir(monkeypatch, tmp_path):
+    upload_dir = tmp_path / 'uploads'
+    upload_dir.mkdir()
+    secret_file = tmp_path / 'secret.txt'
+    secret_file.write_text('top-secret', encoding='utf-8')
+    monkeypatch.setattr(settings, 'allowed_upload_dir', str(upload_dir))
+
+    with pytest.raises(ValueError, match='outside allowed upload directory'):
+        _extract_lecture_with_gemini(str(secret_file), 'text/plain', None)
+
+
+@pytest.mark.asyncio
+async def test_deleted_lecture_skips_gemini_extraction(monkeypatch):
+    conn = FakeConn()
+
+    async def missing_title(_sql, *_args):
+        return None
+
+    conn.fetchval = missing_title
+    extract_called = False
+
+    def fail_if_called(*_args):
+        nonlocal extract_called
+        extract_called = True
+        raise AssertionError('Should not call Gemini for deleted lecture')
+
+    pool = FakePool(conn)
+    monkeypatch.setattr('app.pipelines.ingestion.get_db_pool', lambda: pool)
+    monkeypatch.setattr('app.pipelines.ingestion._extract_lecture_with_gemini', fail_if_called)
+
+    await process_lecture_pipeline(request())
+    assert extract_called is False
+    assert conn.executes == []
+
+
+@pytest.mark.asyncio
+async def test_empty_extraction_marks_lecture_failed(monkeypatch):
+    conn = FakeConn()
+    empty_payload = ExtractedLecturePayload(
+        summary='   ',
+        key_topics=[],
+        definitions=[],
+        transcript=[],
+    )
+    patched(monkeypatch, conn, payload=empty_payload)
+    req = request()
+
+    await process_lecture_pipeline(req)
+
+    assert any(
+        "status = 'Failed'" in sql and "progress = 0" in sql and args == (req.lecture_id,)
+        for sql, args in conn.executes
+    )
+    assert conn.executemany_calls == []
