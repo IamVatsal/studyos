@@ -38,6 +38,7 @@ StudyOS/
 ## Features
 
 ### Student Workspace
+
 - **Lecture Library & Ingestion**: Upload `.mp3`, `.mp4`, `.wav`, `.m4a`, `.pdf`, `.txt`, or `.md` files; `ai-api` extracts transcripts, summaries, key topics, and glossary definitions, then chunks and embeds them into `pgvector` (`gemini-embedding-2`, 768 dims).
 - **AI Note Synthesizer**: Compiles rough class notes into structured summaries, bullet highlights, and glossary cards.
 - **Study Guides, Quizzes & Concept Maps**: Generate multi-chapter study guides (with viva questions & common mistakes), timed MCQ quizzes with score tracking, and interactive SVG concept maps with persisted drag-and-drop node positions and inline edits.
@@ -45,6 +46,7 @@ StudyOS/
 - **Semantic Search & Analytics**: Cosine-similarity search across uploaded lectures plus daily study activity charts and recent activity logs.
 
 ### Admin Console (`Role: Admin`)
+
 - Manage student accounts (search, suspend/activate, change subscription tier).
 - Moderate and delete uploaded study materials (automatically reclaims user storage quota).
 - Configure platform-wide AI parameters (`aiModel`, `ragEnabled`, `maxUploadMB`).
@@ -86,9 +88,9 @@ DEFAULT_MODEL="gemini-3.8-flash"
 EMBEDDING_MODEL="gemini-embedding-2"
 ```
 
-*(Keep `INTERNAL_SERVICE_KEY` identical in `backend/.env` and `ai-api/.env`.)*
+_(Keep `INTERNAL_SERVICE_KEY` identical in `backend/.env` and `ai-api/.env`.)_
 
-### 3. `Frontend/.env` *(optional)*
+### 3. `Frontend/.env` _(optional)_
 
 Defaults to `http://localhost:4000/api`. Override only if your backend runs elsewhere:
 
@@ -97,6 +99,22 @@ VITE_API_URL="http://localhost:4000/api"
 ```
 
 ---
+
+## Automated Setup
+
+**Windows:**
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\setup.ps1
+```
+
+**Linux:**
+
+```bash
+chmod +x setup.sh
+./setup.sh
+```
 
 ## Quick Start
 
@@ -150,25 +168,27 @@ Open **`http://localhost:3000`** in your browser.
 
 ## Seeded Demo Accounts
 
-| Role | Email | Password |
-| :--- | :--- | :--- |
+| Role        | Email                   | Password     |
+| :---------- | :---------------------- | :----------- |
 | **Student** | `vatsal@university.edu` | `student123` |
-| **Admin** | `admin@studyos.edu` | `admin123` |
+| **Admin**   | `admin@studyos.edu`     | `admin123`   |
 
-*(Public registration via `/api/auth/register` is locked to the `Student` role.)*
+_(Public registration via `/api/auth/register` is locked to the `Student` role.)_
 
 ---
 
 ## API Overview
 
 ### Core Backend (`backend/`, `/api/*`)
+
 - **Auth**: `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`
 - **Users**: `GET /api/users/me`, `PATCH /api/users/me`, `PATCH /api/users/me/settings`
 - **Academic**: `/api/subjects`, `/api/lectures` (`POST /upload`, `GET /:id/status`), `/api/notes/synthesize`, `/api/study-guides`, `/api/quizzes` (`POST /:id/attempts`), `/api/concept-maps` (`PATCH /:id/nodes/:nodeId`)
 - **AI & Insights**: `/api/chat/threads`, `POST /api/search/semantic`, `GET /api/analytics/overview`, `/api/notifications`
-- **Admin** *(Admin JWT required)*: `/api/admin/overview`, `/api/admin/users`, `/api/admin/materials`, `/api/admin/config`, `/api/admin/notifications/broadcast`, `/api/admin/audit-logs`
+- **Admin** _(Admin JWT required)_: `/api/admin/overview`, `/api/admin/users`, `/api/admin/materials`, `/api/admin/config`, `/api/admin/notifications/broadcast`, `/api/admin/audit-logs`
 
 ### AI Microservice (`ai-api/`, `/ai/*`, requires `X-Internal-Service-Key`)
+
 - `POST /ai/lectures/process` — Async extraction, chunking, and `pgvector` embedding (`202 Accepted`)
 - `POST /ai/notes/synthesize` — Structured summary, highlights, and glossary
 - `POST /ai/generate/study-guide` | `/quiz` | `/concept-map` — Structured Gemini JSON generation
