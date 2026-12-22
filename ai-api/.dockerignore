@@ -1,0 +1,16 @@
+.venv
+__pycache__
+*.py[cod]
+*$py.class
+.pytest_cache
+tests
+.env
+.env.*
+!.env.example
+pytest.ini
+requirements-dev.txt
+README.md
+.git
+.gitignore
+Dockerfile
+.dockerignore

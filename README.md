@@ -27,7 +27,7 @@ StudyOS/
 │       ├── pipelines/    # Lecture ingestion/embedding & semantic search/RAG retrieval
 │       ├── routers/      # /ai/* endpoints
 │       └── schemas/      # Pydantic contracts aligned with Frontend/src/types.ts
-├── docker-compose.yml    # PostgreSQL 16 (pgvector) on :5439 + Redis 7 on :6379
+├── docker-compose.yml    # Full stack: postgres (:5439), redis (:6379), backend (:4000), ai-api (:8000), frontend (:3000)
 └── check_db.py           # PostgreSQL connectivity, IPv4/IPv6, and pgvector diagnostic script
 ```
 
@@ -118,10 +118,26 @@ chmod +x setup.sh
 
 ## Quick Start
 
+### Option A — Full Stack with Docker Compose (Recommended)
+
+Ensure `backend/.env` (with `JWT_SECRET` and `INTERNAL_SERVICE_KEY`) and `ai-api/.env` (with `GEMINI_API_KEY` and the matching `INTERNAL_SERVICE_KEY`) exist, then start all services with one command:
+
+```bash
+docker compose up --build
+```
+
+Add `-d` to run in the background (`docker compose up --build -d`). On startup, `backend` automatically runs `prisma migrate deploy` and seeds the initial demo accounts if the database is empty (override with `SEED_DB=true` or `SEED_DB=false`). Uploaded lecture files are shared between `backend` and `ai-api` via the `uploads_data` volume mounted at `/app/uploads`, and the frontend proxies `/api/*` directly to `backend:4000`.
+
+- **Frontend**: `http://localhost:3000`
+- **Backend API**: `http://localhost:4000/api/health`
+- **AI API docs**: `http://localhost:8000/docs`
+
+### Option B — Local Development
+
 ### Step 1 — Start PostgreSQL (`pgvector`) & Redis
 
 ```bash
-docker compose up -d
+docker compose up -d postgres redis
 python check_db.py
 ```
 

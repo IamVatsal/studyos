@@ -1,0 +1,14 @@
+node_modules
+dist
+test-results
+tests
+.env
+.env.*
+!.env.example
+vitest.config.ts
+metadata.json
+README.md
+.git
+.gitignore
+Dockerfile
+.dockerignore

@@ -1,0 +1,14 @@
+node_modules
+dist
+uploads
+.env
+.env.*
+!.env.example
+tests
+src/**/*.test.ts
+vitest.config.ts
+README.md
+.git
+.gitignore
+Dockerfile
+.dockerignore
